@@ -52,34 +52,42 @@ impl PdfPrinter {
     }
 
     /// Größe der Seite `index` in Punkten (1/72 Zoll) und die Seitenzahl des Dokuments.
-    pub fn page_size(&self, path: &Path, index: usize) -> Result<((f32, f32), usize)> {
-        let doc = self.load(path)?;
+    /// `data`: die PDF im Speicher (siehe [`read_pdf`]).
+    pub fn page_size(&self, data: &[u8], index: usize) -> Result<((f32, f32), usize)> {
+        let doc = self.load(data)?;
         let page = doc.pages().get(index as u16).map_err(pe)?;
         Ok(((page.width().value, page.height().value), doc.pages().len() as usize))
     }
 
     /// Stellt die Seite `index` mit `scale` Pixeln je Punkt dar.
-    pub fn render_page(&self, path: &Path, index: usize, scale: f32) -> Result<Image> {
-        let doc = self.load(path)?;
-        let page = doc.pages().get(index as u16).map_err(pe)?;
-        let bitmap = page.render_with_config(&PdfRenderConfig::new().scale_page_by_factor(scale)).map_err(pe)?;
-        to_image(&bitmap).with_context(|| format!("Seite {} konnte nicht dargestellt werden.", index + 1))
+    pub fn render_page(&self, data: &[u8], index: usize, scale: f32) -> Result<Image> {
+        let doc = self.load(data)?;
+        render(&doc, index, scale)
     }
 
-    /// Text der Seite `index` (klein geschrieben), leer wenn keiner lesbar ist.
-    pub fn page_text(&self, path: &Path, index: usize) -> String {
-        let text = || -> Result<String> {
-            let doc = self.load(path)?;
-            let page = doc.pages().get(index as u16).map_err(pe)?;
-            let text = page.text().map_err(pe)?.all();
-            Ok(text.to_lowercase())
-        };
-        text().unwrap_or_default()
+    /// Stellt die ersten `max` Seiten dar und liest ihren Text (klein geschrieben, leer wenn
+    /// keiner lesbar ist) – die PDF wird dafür nur einmal geladen. Nicht darstellbare Seiten
+    /// werden übersprungen.
+    pub fn scan_pages(&self, data: &[u8], max: usize, scale: f32) -> Result<Vec<(usize, Image, String)>> {
+        let doc = self.load(data)?;
+        let count = (doc.pages().len() as usize).min(max);
+        let mut out = Vec::with_capacity(count);
+        for index in 0..count {
+            let Ok(img) = render(&doc, index, scale) else { continue };
+            let text = doc
+                .pages()
+                .get(index as u16)
+                .ok()
+                .and_then(|p| p.text().ok().map(|t| t.all().to_lowercase()))
+                .unwrap_or_default();
+            out.push((index, img, text));
+        }
+        Ok(out)
     }
 
-    fn load(&self, path: &Path) -> Result<PdfDocument<'_>> {
+    fn load<'a>(&'a self, data: &'a [u8]) -> Result<PdfDocument<'a>> {
         self.pdfium
-            .load_pdf_from_file(path, None)
+            .load_pdf_from_byte_slice(data, None)
             .map_err(|e| anyhow!("PDF konnte nicht geöffnet werden: {e:?}"))
     }
 
@@ -181,6 +189,22 @@ impl PdfPrinter {
             }
         }
     }
+}
+
+/// Liest die PDF in den Speicher. Danach darf die Datei verschoben oder gelöscht werden
+/// (z. B. holt Paperless sie aus seinem Eingangsordner ab).
+pub fn read_pdf(path: &Path) -> Result<Vec<u8>> {
+    let data = std::fs::read(path).with_context(|| format!("PDF nicht lesbar: {}", path.display()))?;
+    if data.is_empty() {
+        bail!("Die PDF ist leer: {}", path.display());
+    }
+    Ok(data)
+}
+
+fn render(doc: &PdfDocument<'_>, index: usize, scale: f32) -> Result<Image> {
+    let page = doc.pages().get(index as u16).map_err(pe)?;
+    let bitmap = page.render_with_config(&PdfRenderConfig::new().scale_page_by_factor(scale)).map_err(pe)?;
+    to_image(&bitmap).with_context(|| format!("Seite {} konnte nicht dargestellt werden.", index + 1))
 }
 
 /// pdfium-Bild in 32-Bit-Pixel umwandeln (`None` bei leerem oder unvollständigem Bild).

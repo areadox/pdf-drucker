@@ -4,6 +4,9 @@
 //! Internetmarken der Deutschen Post werden erkannt: Jede Marke auf der Seite kommt in
 //! Originalgröße auf ein eigenes Etikett.
 //!
+//! Die PDF wird beim Start einmal in den Speicher gelesen: Danach darf sie verschoben oder
+//! gelöscht werden (z. B. holt Paperless sie aus seinem Eingangsordner ab).
+//!
 //! Läuft als eigener Prozess (`PDF-Ablage.exe etikett DATEI --drucker-id N`), den die Tray-App
 //! nach dem Speichern startet. Der gewählte Bereich wird je Drucker gemerkt, weil Versandlabels
 //! eines Anbieters immer gleich aufgebaut sind.
@@ -93,14 +96,16 @@ const PREVIEW: (i32, i32, i32, i32) = (PANEL_X, 36, PANEL_W, 420);
 struct Memory {
     /// Etikettbereich als Anteile der Seite (x0, y0, x1, y1)
     area: Option<[f64; 4]>,
-    /// None = automatisch
+    /// Drehung für den gewählten Bereich, None = automatisch
     rotation: Option<u16>,
+    /// Drehung für Internetmarken (eigene Einstellung, weil die Formate verschieden sind)
+    stamp_rotation: Option<u16>,
     sharpen: bool,
 }
 
 impl Default for Memory {
     fn default() -> Self {
-        Self { area: None, rotation: None, sharpen: true }
+        Self { area: None, rotation: None, stamp_rotation: None, sharpen: true }
     }
 }
 
@@ -143,12 +148,17 @@ struct Stamp {
 }
 
 /// Sucht auf den ersten Seiten nach Internetmarken.
-fn detect_all(pdf: &PdfPrinter, path: &std::path::Path, pages: usize) -> Vec<Stamp> {
+fn detect_all(pdf: &PdfPrinter, data: &[u8]) -> Vec<Stamp> {
     let scale = (DETECT_PX_PER_MM * 25.4 / 72.0) as f32;
+    let pages = match pdf.scan_pages(data, DETECT_MAX_PAGES, scale) {
+        Ok(p) => p,
+        Err(e) => {
+            log_warn!("Internetmarken-Erkennung übersprungen: {e:#}");
+            return Vec::new();
+        }
+    };
     let mut out = Vec::new();
-    for page in 0..pages.min(DETECT_MAX_PAGES) {
-        let Ok(img) = pdf.render_page(path, page, scale) else { continue };
-        let text = pdf.page_text(path, page);
+    for (page, img, text) in pages {
         let post = logic::is_internetmarke_text(&text);
         for area in logic::detect_stamps(&img, DETECT_PX_PER_MM, post) {
             out.push(Stamp { page, area, on: true });
@@ -163,6 +173,8 @@ struct Label {
     /// Faktor für die Bildschirmauflösung (1.0 = 96 dpi)
     dpi: f64,
     path: PathBuf,
+    /// Die PDF im Speicher
+    data: Vec<u8>,
     doc_name: String,
     key: String,
     pdf: PdfPrinter,
@@ -233,11 +245,11 @@ impl Label {
     /// Seite `self.page` passend für die Anzeige darstellen.
     fn load_page(&mut self) -> Result<()> {
         let view = self.rect(VIEW);
-        let ((pw, ph), pages) = self.pdf.page_size(&self.path, self.page)?;
+        let ((pw, ph), pages) = self.pdf.page_size(&self.data, self.page)?;
         self.pages = pages;
         let (vw, vh) = ((view.right - view.left - 16) as f64, (view.bottom - view.top - 16) as f64);
         self.view_scale = (vw / pw.max(1.0) as f64).min(vh / ph.max(1.0) as f64);
-        self.view_img = self.pdf.render_page(&self.path, self.page, self.view_scale as f32)?;
+        self.view_img = self.pdf.render_page(&self.data, self.page, self.view_scale as f32)?;
         let (x, y, w, h) = logic::fit_in(view.right - view.left, view.bottom - view.top, self.view_img.w, self.view_img.h);
         self.page_rect = RECT { left: view.left + x, top: view.top + y, right: view.left + x + w, bottom: view.top + y + h };
         set_text(self.hwnd, IDC_PAGE, &format!("Seite {} / {}", self.page + 1, self.pages));
@@ -271,13 +283,23 @@ impl Label {
             set_text(h, IDC_MODE, "Erkannte Internetmarken drucken");
             set_text(h, IDC_INFO, &self.printer_info);
         }
+        send(h, IDC_ROTATION, CB_SETCURSEL, rotation_index(self.chosen_rotation()), 0);
         self.update_preview();
+    }
+
+    /// Gewählte Drehung der aktuellen Betriebsart (None = automatisch).
+    fn chosen_rotation(&self) -> Option<u16> {
+        if self.stamp_mode {
+            self.mem.stamp_rotation
+        } else {
+            self.mem.rotation
+        }
     }
 
     /// Drehung für ein Bild der Größe `w` × `h` (gewählt oder automatisch passend zum Etikett).
     fn rotation_for(&self, w: f64, h: f64) -> u16 {
         let p = self.active_printer();
-        self.mem.rotation.unwrap_or_else(|| logic::auto_rotation(w, h, p.width as f64, p.height as f64))
+        self.chosen_rotation().unwrap_or_else(|| logic::auto_rotation(w, h, p.width as f64, p.height as f64))
     }
 
     /// Größe eines Bereichs der aktuellen Seite in Punkten.
@@ -429,7 +451,7 @@ impl Label {
         let scale = (self.printer.width as f64 / cw.max(1.0))
             .min(self.printer.height as f64 / ch.max(1.0))
             .clamp(1.0, MAX_PRINT_SCALE);
-        let page = self.pdf.render_page(&self.path, self.page, scale as f32)?;
+        let page = self.pdf.render_page(&self.data, self.page, scale as f32)?;
         let mut img = page.crop(area).rotate(rot);
         if self.mem.sharpen {
             img.sharpen(THRESHOLD);
@@ -452,7 +474,7 @@ impl Label {
         let mut pages: Vec<usize> = wanted.iter().map(|s| s.page).collect();
         pages.dedup();
         for page in pages {
-            let rendered = self.pdf.render_page(&self.path, page, scale as f32)?;
+            let rendered = self.pdf.render_page(&self.data, page, scale as f32)?;
             for s in wanted.iter().filter(|s| s.page == page) {
                 let img = rendered.crop(s.area);
                 let rot = self.rotation_for(img.w as f64, img.h as f64);
@@ -487,7 +509,12 @@ fn on_command(hwnd: HWND, id: i32, code: u32) {
         (IDC_ROTATION, CBN_SELCHANGE) => {
             with(|st| {
                 let sel = send(hwnd, IDC_ROTATION, CB_GETCURSEL, 0, 0).max(0) as u16;
-                st.mem.rotation = if sel == 0 { None } else { Some((sel - 1) * 90) };
+                let rotation = if sel == 0 { None } else { Some((sel - 1) * 90) };
+                if st.stamp_mode {
+                    st.mem.stamp_rotation = rotation;
+                } else {
+                    st.mem.rotation = rotation;
+                }
                 st.update_preview();
             });
         }
@@ -661,12 +688,13 @@ pub fn run(file: &str, printer_id: Option<u8>) -> Result<i32> {
     }
     let p = find_printer(printer_id)?;
     let pdf = PdfPrinter::new()?;
+    let data = pdf::read_pdf(&path)?;
     let printer = LabelPrinter::open(&p.label_printer, &p.label_paper)
         .with_context(|| format!("Etikettendrucker „{}“", p.label_printer))?;
 
     // Internetmarken erkennen; dann gleich den Drucker mit dem Briefmarken-Format öffnen
-    let ((_, _), pages) = pdf.page_size(&path, 0)?;
-    let stamps = detect_all(&pdf, &path, pages);
+    let ((_, _), pages) = pdf.page_size(&data, 0)?;
+    let stamps = detect_all(&pdf, &data);
     let stamp_paper = if p.stamp_paper.trim().is_empty() { p.label_paper.clone() } else { p.stamp_paper.clone() };
     let stamp_printer = if stamps.is_empty() {
         None
@@ -703,6 +731,7 @@ pub fn run(file: &str, printer_id: Option<u8>) -> Result<i32> {
             stamps,
             drag: None,
             path,
+            data,
         },
         &p,
     )?;
@@ -804,16 +833,16 @@ fn open_window(mut st: Label, p: &PrinterConfig) -> Result<()> {
             let w = wide(r);
             SendMessageW(item(hwnd, IDC_ROTATION), CB_ADDSTRING, 0, w.as_ptr() as LPARAM);
         }
-        SendMessageW(item(hwnd, IDC_ROTATION), CB_SETCURSEL, rotation_index(st.mem.rotation), 0);
         SendMessageW(item(hwnd, IDC_SHARPEN), BM_SETCHECK, st.mem.sharpen as usize, 0);
 
-        let loaded = st.load_page();
-        st.update_mode();
-        LABEL.with(|s| *s.borrow_mut() = Some(st));
-        if let Err(e) = loaded {
+        // Seite nicht darstellbar (z. B. beschädigte PDF): Fehlermeldung statt leerer Vorschau
+        if let Err(e) = st.load_page() {
             DestroyWindow(hwnd);
+            DeleteObject(st.font as _);
             return Err(e);
         }
+        st.update_mode();
+        LABEL.with(|s| *s.borrow_mut() = Some(st));
         ShowWindow(hwnd, SW_SHOW);
         SetForegroundWindow(hwnd);
         SetFocus(item(hwnd, IDOK));
@@ -835,5 +864,7 @@ mod tests {
         assert_eq!(rotation_index(m.rotation), 4);
         assert_eq!(rotation_index(None), 0);
         assert_eq!(rotation_index(Some(90)), 2);
+        // Ältere etikett.json ohne eigene Drehung für Internetmarken: automatisch
+        assert_eq!(m.stamp_rotation, None);
     }
 }

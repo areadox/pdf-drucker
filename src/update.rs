@@ -35,17 +35,33 @@ fn get(agent: &ureq::Agent, url: &str, token: &str, accept: &str) -> Result<ureq
     }
     match req.call() {
         Ok(r) => Ok(r),
-        Err(ureq::Error::Status(404, _)) => bail!(
+        Err(ureq::Error::Status(404, _)) => Err(Permanent(format!(
             "Keine Version auf GitHub gefunden.\n\nFalls das Repo privat ist, trage in {} unter \
              \"github_token\" einen Lese-Token ein.",
             crate::config::config_file().display()
-        ),
+        ))
+        .into()),
         Err(ureq::Error::Status(401 | 403, _)) => {
-            bail!("GitHub hat den Zugriff abgelehnt (Token ungültig oder abgelaufen?).")
+            Err(Permanent("GitHub hat den Zugriff abgelehnt (Token ungültig oder abgelaufen?).".into()).into())
+        }
+        Err(ureq::Error::Status(code @ 400..=499, _)) => {
+            Err(Permanent(format!("GitHub hat die Anfrage abgelehnt (Fehler {code}).")).into())
         }
         Err(e) => Err(anyhow!("{e}")),
     }
 }
+
+/// Fehler, bei dem ein neuer Versuch nichts ändert (Datei fehlt, Token falsch …).
+#[derive(Debug)]
+struct Permanent(String);
+
+impl std::fmt::Display for Permanent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Permanent {}
 
 pub fn check_update(cfg: &Config) -> Result<Option<UpdateInfo>> {
     let agent = agent();
@@ -104,6 +120,9 @@ pub fn download_and_run(info: &UpdateInfo, cfg: &Config) -> Result<()> {
             Ok(()) => break,
             Err(e) => {
                 let _ = std::fs::remove_file(&setup);
+                if e.downcast_ref::<Permanent>().is_some() {
+                    return Err(e); // Wiederholen bringt nichts
+                }
                 if attempt >= DOWNLOAD_ATTEMPTS {
                     return Err(e.context(format!("Download nach {DOWNLOAD_ATTEMPTS} Versuchen fehlgeschlagen")));
                 }

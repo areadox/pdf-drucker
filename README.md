@@ -110,10 +110,12 @@ Versandportale wie DHL liefern das Etikett meist als A4-PDF mit Hinweisen und Ei
 3. Die PDF wird wie gewohnt abgelegt, und das Fenster **„Versandetikett drucken“** öffnet sich: einmal mit der Maus einen Rahmen um das Etikett ziehen. Rechts zeigt die Vorschau das Etikett im Format des Etikettendruckers.
 4. **Etikett drucken**. Der Bereich wird je Drucker gemerkt – beim nächsten Etikett genügt ein Klick.
 
-- **Drehung:** „Automatisch“ dreht ein querliegendes Etikett auf hochkant liegende Etiketten (und umgekehrt); 0°, 90°, 180° und 270° lassen sich fest einstellen.
+- **Drehung:** „Automatisch“ dreht ein querliegendes Etikett auf hochkant liegende Etiketten (und umgekehrt); 0°, 90°, 180° und 270° lassen sich fest einstellen. Paketscheine und Internetmarken haben je eine eigene Drehung – eine feste Drehung für DHL-Etiketten gilt also nicht für Marken.
 - **Schwarz/Weiß schärfen** macht Barcodes auf Thermodruckern klarer.
 - Gedruckt wird in der Auflösung des Etikettendruckers, nicht verkleinert aus der Bildschirmansicht.
 - Ausgelegt für DYMO LabelWriter 5XL mit Etiketten 2166659 (102 × 210 mm, im Treiber „2166659 DHL Labels“). Andere Etikettendrucker gehen genauso, sofern ihr Treiber das Format anbietet.
+- Die PDF wird beim Öffnen des Fensters einmal eingelesen. Holt z. B. Paperless sie gleich aus seinem Eingangsordner ab, lässt sich das Etikett trotzdem drucken.
+- Lässt sich die PDF nicht darstellen (z. B. beschädigt), erscheint eine Fehlermeldung.
 - Gemerkte Bereiche: `C:\ProgramData\PDFDrucker\etikett.json`.
 
 ### Internetmarken
@@ -123,7 +125,7 @@ Druckt man einen Bogen Internetmarken der Deutschen Post (A4, bis zu 21 Marken) 
 - Jede Marke kommt in **Originalgröße** auf ein eigenes Etikett, im Format „Internetmarken auf Format“. Gut passen kleine Etiketten wie DYMO 11354 (57 × 32 mm) oder 99012 (89 × 36 mm); diese Formate werden automatisch vorgeschlagen.
 - Ein Klick auf eine Marke nimmt sie heraus oder wieder hinein – z. B. für Marken, die schon gedruckt sind.
 - „Stattdessen Bereich selbst wählen“ schaltet auf die normale Bereichsauswahl um.
-- Erkannt wird über das Seitenbild: Gruppen von Code und Text in Briefmarkengröße (etwa 20–80 × 10–50 mm). Steht etwas Großes wie ein Paketschein auf der Seite, wird nichts erkannt. Eine einzelne Marke wird erkannt, wenn sie einen Matrixcode enthält (etwa quadratisches Feld von 6–22 mm mit Code-Muster) oder der Text der PDF nach Internetmarke aussieht („IM“ mit Datum wie „IM 24.09.26“, Markencode wie „A0 0644 5279“). So klappt es auch, wenn das druckende Programm den Text in ein Bild umwandelt.
+- Erkannt wird über das Seitenbild: Gruppen von Code und Text in Briefmarkengröße (etwa 20–80 × 10–50 mm). Steht etwas Großes wie ein Paketschein auf der Seite, wird nichts erkannt; schmale Streifen unter 10 mm wie Kopf- und Fußzeilen oder Schnittlinien stören nicht, solange sie nicht direkt an die Marken stoßen. Eine einzelne Marke wird erkannt, wenn sie einen Matrixcode enthält (etwa quadratisches Feld von 6–22 mm mit Code-Muster) oder der Text der PDF nach Internetmarke aussieht („IM“ mit Datum wie „IM 24.09.26“, mindestens zwei hexadezimale Markencodes wie „A0 0644 5279“). So klappt es auch, wenn das druckende Programm den Text in ein Bild umwandelt.
 
 ## Dateinamen-Vorlage
 

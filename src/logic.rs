@@ -381,6 +381,9 @@ pub struct Image {
 impl Image {
     /// Ausschnitt `area` als Anteile der Bildgröße (x0, y0, x1, y1 jeweils 0..1).
     pub fn crop(&self, area: [f64; 4]) -> Image {
+        if self.w == 0 || self.h == 0 || self.px.len() < self.w * self.h {
+            return Image::default();
+        }
         let (x0, y0, x1, y1) = area_to_px(area, self.w, self.h);
         let (w, h) = (x1 - x0, y1 - y0);
         let mut px = Vec::with_capacity(w * h);
@@ -459,7 +462,7 @@ pub fn guess_stamp_paper(papers: &[String]) -> Option<String> {
 
 /// Sieht der Seitentext nach einer Internetmarke aus? „Deutsche Post“ ist in den PDFs der Post
 /// meist eine Grafik; als Text stehen dort aber „IM“ mit Datum (z. B. „IM 24.09.26“) und der
-/// Markencode in Gruppen wie „A0 0644 5279“.
+/// hexadezimale Markencode in Gruppen wie „A0 0644 5279“ (mindestens zwei solche Zeilen).
 pub fn is_internetmarke_text(text: &str) -> bool {
     let t = text.to_lowercase();
     if t.contains("deutsche post") || t.contains("internetmarke") {
@@ -476,7 +479,8 @@ pub fn is_internetmarke_text(text: &str) -> bool {
             && parts[0].len() == 2
             && parts[1].len() == 4
             && parts[2].len() == 4
-            && parts.iter().all(|p| p.chars().all(|c| c.is_ascii_alphanumeric()))
+            // Der Markencode ist hexadezimal (0–9, A–F)
+            && parts.iter().all(|p| p.chars().all(|c| c.is_ascii_hexdigit()))
             && parts[1..].iter().all(|p| p.chars().any(|c| c.is_ascii_digit()))
     };
     let im_date = t.lines().any(|l| l.trim().strip_prefix("im").is_some_and(|r| date(r.trim_start())));
@@ -587,8 +591,12 @@ pub fn detect_stamps(img: &Image, px_per_mm: f64, has_post_text: bool) -> Vec<[f
         let (w, h) = (mm(b.2 - b.0), mm(b.3 - b.1));
         (20.0..=80.0).contains(&w) && (10.0..=50.0).contains(&h)
     };
-    // Etwas Großes (z. B. ein Paketschein) auf der Seite: keine Briefmarken-Seite
-    if blocks.iter().any(|b| mm(b.2 - b.0) > 80.0 || mm(b.3 - b.1) > 50.0) {
+    // Etwas Großes (z. B. ein Paketschein) auf der Seite: keine Briefmarken-Seite. Schmale
+    // Streifen unter 10 mm (Kopf-/Fußzeilen, Schnittlinien) zählen nicht als groß.
+    if blocks.iter().any(|b| {
+        let (w, h) = (mm(b.2 - b.0), mm(b.3 - b.1));
+        (w > 80.0 && h >= 10.0) || (h > 50.0 && w >= 10.0)
+    }) {
         return Vec::new();
     }
     let mut stamps: Vec<PxRect> = blocks.iter().copied().filter(is_stamp).collect();
@@ -598,9 +606,11 @@ pub fn detect_stamps(img: &Image, px_per_mm: f64, has_post_text: bool) -> Vec<[f
         return Vec::new();
     }
     // Abgesplitterte Teile (z. B. eine Textzeile) der nächstgelegenen Marke zuschlagen,
-    // wenn sie höchstens 6 mm entfernt sind; sonst ignorieren (Staub, Schnittmarken)
+    // wenn sie höchstens 6 mm entfernt sind; sonst ignorieren (Staub, Schnittmarken).
+    // Lange Streifen (Fußzeile, Schnittlinie) gehören nie zu einer Marke.
     let near = (6.0 * px_per_mm) as usize;
-    for b in blocks.iter().filter(|b| !is_stamp(b)) {
+    let small = |b: &PxRect| mm(b.2 - b.0) <= 80.0 && mm(b.3 - b.1) <= 50.0;
+    for b in blocks.iter().filter(|b| !is_stamp(b) && small(b)) {
         let dist = |s: &PxRect| {
             let dx = s.0.saturating_sub(b.2).max(b.0.saturating_sub(s.2));
             let dy = s.1.saturating_sub(b.3).max(b.1.saturating_sub(s.3));
@@ -907,6 +917,9 @@ mod tests {
         assert_eq!((c.w, c.h, c.px.clone()), (2, 2, vec![3, 4, 7, 8]));
         // Vertauschte und überstehende Koordinaten
         assert_eq!(img.crop([1.2, 1.0, 0.5, -0.3]), c);
+        // Leeres Bild (Seite nicht darstellbar): leerer Ausschnitt statt Absturz
+        assert_eq!(Image::default().crop([0.1, 0.1, 0.5, 0.5]), Image::default());
+        assert_eq!(Image::default().rotate(90), Image::default());
         // Winziger Ausschnitt bleibt mindestens 1 Pixel
         assert_eq!(img.crop([0.0, 0.0, 0.0, 0.0]).px, vec![1]);
         assert_eq!(img.clone().rotate(0), img);
@@ -962,6 +975,12 @@ A0 0644 5279
         assert!(is_internetmarke_text("A0 0644 5279
 00 0000 001A"));
         assert!(is_internetmarke_text("Deutsche Post"));
+        // Kunden- und Rechnungsnummern in ähnlichen Gruppen sind keine Markencodes
+        assert!(!is_internetmarke_text("Kd 4711 0815
+Re 2026 0042
+"));
+        assert!(!is_internetmarke_text("A0 0644 5279
+"));
         assert!(!is_internetmarke_text("Rechnung Nr. 4711
 IMPORT 2026
 im Auftrag"));
@@ -1027,6 +1046,14 @@ im Auftrag"));
         let eine = seite(420, 594, &marke(40, 60));
         assert_eq!(detect_stamps(&eine, 2.0, true).len(), 1);
         assert!(detect_stamps(&eine, 2.0, false).is_empty());
+        // Fußzeile über die ganze Breite und eine Schnittlinie: Marken werden trotzdem erkannt
+        // und nicht mit der Fußzeile zusammengelegt
+        let mut mit_fuss = rects.clone();
+        mit_fuss.push((20, 560, 380, 6));
+        mit_fuss.push((20, 140, 380, 1));
+        let s3 = detect_stamps(&seite(420, 594, &mit_fuss), 2.0, true);
+        assert_eq!(s3.len(), 3);
+        assert!(s3.iter().all(|a| (a[2] - a[0]) * 210.0 < 80.0));
         // Paketschein (großer Rahmen) daneben: keine Briefmarken-Seite
         rects.push((20, 300, 200, 280));
         assert!(detect_stamps(&seite(420, 594, &rects), 2.0, true).is_empty());
