@@ -58,8 +58,7 @@ Sie können **bis zu fünf PDF-Drucker** einrichten, jeder mit eigenem Namen, ei
   - **PDF nach dem Speichern öffnen**
   - **PDF zusätzlich ausdrucken:** bis zu 4 Ausdrucke, je Zeile **Drucker** (Windows-Standarddrucker oder ein bestimmter), **Papierfach** („automatisch“ oder ein Fach des Druckers) und **Anzahl** (1–9). Zeilen mit „– kein Ausdruck –“ entfallen. Beispiel Rechnung: Zeile 1 Briefpapier aus Fach 1, Zeile 2 Durchschlag aus Fach 2, Zeile 3 Ablage aus Fach 3.
   - **Versandetikett** – nach dem Speichern öffnet sich ein Fenster, in dem Sie auf der PDF den Etikettbereich wählen; nur dieser wird auf den gewählten **Etikettendrucker** im gewählten **Format** gedruckt (siehe [Versandetiketten](#versandetiketten-z-b-dhl))
-  - **Internetmarken auf Format** – Etikettenformat für erkannte Internetmarken (z. B. DYMO 11354 oder 99012), „wie Paketschein“ = dasselbe Format
-- **Hinzufügen** fragt, ob der neue Drucker Versandetiketten drucken soll. Bei „Ja“ sind Name („DHL-Etikett“), Dateiname, Etikettendrucker und Format schon vorausgefüllt – ein DYMO und das DHL-Format 2166659 werden automatisch erkannt.
+- **Hinzufügen** fragt, ob der neue Drucker Versandetiketten drucken soll. Bei „Ja“ sind Name („DHL-Etikett“), Dateiname, Etikettendrucker und Format schon vorausgefüllt – ein DYMO wird automatisch erkannt, als Format ist „Standardformat des Druckers“ gewählt, also die eingelegte Rolle, wie in Windows eingestellt.
 - **Speichern** übernimmt alles sofort. Wurden Drucker hinzugefügt, umbenannt oder entfernt, richtet die App sie danach in Windows ein (eine Administrator-Abfrage).
 
 ### Tray-Menü
@@ -104,8 +103,7 @@ Je Drucker in `printers`:
 | `print_printer` | Drucker des ersten Ausdrucks – nur für ältere Versionen; ältere Einstellungen werden beim Start in `prints` übernommen |
 | `label` | Versandetikett: nach dem Speichern Etikettbereich wählen und drucken |
 | `label_printer` | Etikettendrucker dafür |
-| `label_paper` | Papierformat des Etikettendruckers, Name wie im Treiber (leer = dessen Standard) |
-| `stamp_paper` | Papierformat für erkannte Internetmarken (leer = wie `label_paper`) |
+| `label_paper` | Papierformat des Etikettendruckers, Name wie im Treiber (leer = dessen Standard, also die in Windows eingestellte Rolle); gilt auch für Internetmarken |
 
 Nach Änderungen an Namen oder an der Anzahl der Drucker: `PDF-Ablage.exe sync` als Administrator ausführen oder im Tray-Menü „Drucker prüfen / reparieren …“ wählen.
 
@@ -132,7 +130,7 @@ Versandportale wie DHL liefern das Etikett meist als A4-PDF mit Hinweisen und Ei
 
 Druckt man einen Bogen Internetmarken der Deutschen Post (A4, bis zu 21 Marken) auf einen Versandetikett-Drucker, erkennt PDF-Ablage die einzelnen Marken (Matrixcode mit „Deutsche Post“, Datum und Preis) und zeigt sie grün umrandet:
 
-- Jede Marke kommt in **Originalgröße** auf ein eigenes Etikett, im Format „Internetmarken auf Format“. Gut passen kleine Etiketten wie DYMO 11354 (57 × 32 mm) oder 99012 (89 × 36 mm); diese Formate werden automatisch vorgeschlagen.
+- Jede Marke kommt in **Originalgröße** auf ein eigenes Etikett – auf die Rolle, die gerade im Etikettendrucker steckt, also dasselbe Format wie für Paketscheine. Eine eigene Größenangabe ist nicht nötig: Die Etikettengröße dient nur dazu, die Marke mittig zu setzen und sie zu verkleinern, falls das Etikett kleiner ist als die Marke.
 - Ein Klick auf eine Marke nimmt sie heraus oder wieder hinein – z. B. für Marken, die schon gedruckt sind.
 - „Stattdessen Bereich selbst wählen“ schaltet auf die normale Bereichsauswahl um.
 - Erkannt wird über das Seitenbild: Gruppen von Code und Text in Briefmarkengröße (etwa 20–80 × 10–50 mm). Steht etwas Großes wie ein Paketschein auf der Seite, wird nichts erkannt; schmale Streifen unter 10 mm wie Kopf- und Fußzeilen oder Schnittlinien stören nicht, solange sie nicht direkt an die Marken stoßen. Eine einzelne Marke wird erkannt, wenn sie einen Matrixcode enthält (etwa quadratisches Feld von 6–22 mm mit Code-Muster) oder der Text der PDF nach Internetmarke aussieht („IM“ mit Datum wie „IM 24.09.26“, mindestens zwei hexadezimale Markencodes wie „A0 0644 5279“). So klappt es auch, wenn das druckende Programm den Text in ein Bild umwandelt.

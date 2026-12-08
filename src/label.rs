@@ -179,11 +179,11 @@ struct Label {
     doc_name: String,
     key: String,
     pdf: PdfPrinter,
-    /// Etikettendrucker für Paketscheine (Bereich wählen) und für Internetmarken
+    /// Etikettendrucker – für Paketscheine (Bereich wählen) und Internetmarken dasselbe Format,
+    /// denn im Drucker steckt nur eine Rolle. Internetmarken kommen in Originalgröße darauf;
+    /// die Etikettengröße dient nur zum Mittig-Setzen und, falls nötig, Verkleinern.
     printer: LabelPrinter,
     printer_info: String,
-    stamp_printer: Option<LabelPrinter>,
-    stamp_info: String,
     page: usize,
     pages: usize,
     /// Aktuelle Seite in Bildschirmgröße und deren Pixel je Punkt
@@ -235,12 +235,9 @@ impl Label {
         RECT { left: sc(d, r.0), top: sc(d, r.1), right: sc(d, r.0 + r.2), bottom: sc(d, r.1 + r.3) }
     }
 
-    /// Drucker für die aktuelle Betriebsart.
+    /// Der Etikettendrucker (für beide Betriebsarten derselbe).
     fn active_printer(&self) -> &LabelPrinter {
-        match (&self.stamp_printer, self.stamp_mode) {
-            (Some(p), true) => p,
-            _ => &self.printer,
-        }
+        &self.printer
     }
 
     /// Seite `self.page` passend für die Anzeige darstellen.
@@ -278,7 +275,7 @@ impl Label {
             );
             set_text(h, IDOK, &tr!("{selected} Internetmarke(n) drucken", "Print {selected} stamp(s)"));
             set_text(h, IDC_MODE, t("Stattdessen Bereich selbst wählen", "Select an area myself instead"));
-            set_text(h, IDC_INFO, &self.stamp_info);
+            set_text(h, IDC_INFO, &self.printer_info);
         } else {
             set_text(
                 h,
@@ -498,7 +495,7 @@ impl Label {
             }
         }
         printer.print_pages(&imgs, scale == native, &tr!("{} (Internetmarken)", "{} (stamps)", self.doc_name))?;
-        log_info!("{} Internetmarke(n) gedruckt: {} -> {}", imgs.len(), self.path.display(), self.stamp_info.replace('\n', ", "));
+        log_info!("{} Internetmarke(n) gedruckt: {} -> {}", imgs.len(), self.path.display(), self.printer_info.replace('\n', ", "));
         Ok(imgs.len())
     }
 }
@@ -716,19 +713,12 @@ pub fn run(file: &str, printer_id: Option<u8>) -> Result<i32> {
     let printer = LabelPrinter::open(&p.label_printer, &p.label_paper)
         .with_context(|| tr!("Etikettendrucker „{}“", "Label printer “{}”", p.label_printer))?;
 
-    // Internetmarken erkennen; dann gleich den Drucker mit dem Briefmarken-Format öffnen
+    // Internetmarken erkennen
     let ((_, _), pages) = pdf.page_size(&data, 0)?;
     let stamps = detect_all(&pdf, &data);
-    let stamp_paper = if p.stamp_paper.trim().is_empty() { p.label_paper.clone() } else { p.stamp_paper.clone() };
-    let stamp_printer = if stamps.is_empty() {
-        None
-    } else {
+    if !stamps.is_empty() {
         log_info!("{} Internetmarke(n) erkannt in {}", stamps.len(), path.display());
-        Some(
-            LabelPrinter::open(&p.label_printer, &stamp_paper)
-                .with_context(|| tr!("Etikettendrucker „{}“", "Label printer “{}”", p.label_printer))?,
-        )
-    };
+    }
     let first_stamp_page = stamps.first().map_or(0, |s| s.page);
 
     let doc_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -743,8 +733,6 @@ pub fn run(file: &str, printer_id: Option<u8>) -> Result<i32> {
             pdf,
             printer,
             printer_info: printer_info(&p.label_printer, &p.label_paper),
-            stamp_printer,
-            stamp_info: printer_info(&p.label_printer, &stamp_paper),
             page: first_stamp_page,
             pages,
             view_img: Image::default(),

@@ -53,7 +53,6 @@ const IDC_STATUS: i32 = 122;
 const IDC_LABEL_ON: i32 = 123;
 const IDC_LABEL_PRN: i32 = 124;
 const IDC_LABEL_PAPER: i32 = 125;
-const IDC_STAMP_PAPER: i32 = 126;
 const IDC_LABEL: i32 = 0xFFFF;
 
 // Stile und Meldungen der Standard-Steuerelemente
@@ -163,8 +162,6 @@ impl Settings {
         p.label_printer = if sel < 0 { String::new() } else { self.label_printers.get(sel as usize).cloned().unwrap_or_default() };
         let sel = send(h, IDC_LABEL_PAPER, CB_GETCURSEL, 0, 0);
         p.label_paper = if sel <= 0 { String::new() } else { self.label_papers.get(sel as usize - 1).cloned().unwrap_or_default() };
-        let sel = send(h, IDC_STAMP_PAPER, CB_GETCURSEL, 0, 0);
-        p.stamp_paper = if sel <= 0 { String::new() } else { self.label_papers.get(sel as usize - 1).cloned().unwrap_or_default() };
     }
 
     /// Ausdrucke aus den Zeilen lesen (Zeilen mit „kein Ausdruck“ entfallen).
@@ -265,52 +262,42 @@ impl Settings {
         }
     }
 
-    /// Papierformate des Etikettendruckers eintragen und `wanted` (Paketschein) bzw.
-    /// `wanted_stamp` (Internetmarken) auswählen.
-    fn fill_papers(&mut self, printer: &str, wanted: &str, wanted_stamp: &str) {
+    /// Papierformate des Etikettendruckers eintragen und `wanted` auswählen.
+    fn fill_papers(&mut self, printer: &str, wanted: &str) {
         let h = self.hwnd;
         let mut papers: Vec<String> = if printer.is_empty() {
             Vec::new()
         } else {
             spooler::papers(printer).into_iter().map(|(_, n)| n).collect()
         };
-        for w in [wanted, wanted_stamp] {
-            if !w.is_empty() && !papers.iter().any(|p| p == w) {
-                papers.push(w.to_string());
-            }
+        if !wanted.is_empty() && !papers.iter().any(|p| p == wanted) {
+            papers.push(wanted.to_string());
         }
-        for (id, first, want) in [
-            (IDC_LABEL_PAPER, t("Standardformat des Druckers", "Printer's default size"), wanted),
-            (IDC_STAMP_PAPER, t("wie Paketschein", "same as shipping label"), wanted_stamp),
-        ] {
-            send(h, id, CB_RESETCONTENT, 0, 0);
-            let first = wide(first);
-            send(h, id, CB_ADDSTRING, 0, first.as_ptr() as LPARAM);
-            for p in &papers {
-                let w = wide(p);
-                send(h, id, CB_ADDSTRING, 0, w.as_ptr() as LPARAM);
-            }
-            let sel = papers.iter().position(|p| p == want).map_or(0, |i| i + 1);
-            send(h, id, CB_SETCURSEL, sel, 0);
+        let id = IDC_LABEL_PAPER;
+        send(h, id, CB_RESETCONTENT, 0, 0);
+        let first = wide(t("Standardformat des Druckers (eingelegte Rolle)", "Printer's default size (loaded roll)"));
+        send(h, id, CB_ADDSTRING, 0, first.as_ptr() as LPARAM);
+        for p in &papers {
+            let w = wide(p);
+            send(h, id, CB_ADDSTRING, 0, w.as_ptr() as LPARAM);
         }
+        let sel = papers.iter().position(|p| p == wanted).map_or(0, |i| i + 1);
+        send(h, id, CB_SETCURSEL, sel, 0);
         self.label_papers = papers;
     }
 
-    /// Anderer Etikettendrucker gewählt: dessen Formate laden, passendes DHL-Format vorschlagen.
+    /// Anderer Etikettendrucker gewählt: dessen Formate laden, Standardformat vorwählen
+    /// (der Drucker nimmt dann die Rolle, die in Windows eingestellt ist).
     fn label_printer_changed(&mut self) {
         let sel = send(self.hwnd, IDC_LABEL_PRN, CB_GETCURSEL, 0, 0);
         let printer = if sel < 0 { String::new() } else { self.label_printers.get(sel as usize).cloned().unwrap_or_default() };
-        let names: Vec<String> = spooler::papers(&printer).into_iter().map(|(_, n)| n).collect();
-        let guess = logic::guess_label_paper(&names).unwrap_or_default();
-        let stamp = logic::guess_stamp_paper(&names).unwrap_or_default();
-        self.fill_papers(&printer, &guess, &stamp);
+        self.fill_papers(&printer, "");
     }
 
     fn update_label_controls(&self) {
         let on = checked(self.hwnd, IDC_LABEL_ON);
         enable(self.hwnd, IDC_LABEL_PRN, on);
         enable(self.hwnd, IDC_LABEL_PAPER, on);
-        enable(self.hwnd, IDC_STAMP_PAPER, on);
     }
 
     /// Felder mit dem gewählten Drucker füllen.
@@ -354,7 +341,7 @@ impl Settings {
         let label_sel = label_printers.iter().position(|t| *t == p.label_printer);
         send(h, IDC_LABEL_PRN, CB_SETCURSEL, label_sel.map_or(usize::MAX, |i| i), 0);
         self.label_printers = label_printers;
-        self.fill_papers(if label_sel.is_some() { &p.label_printer } else { "" }, &p.label_paper, &p.stamp_paper);
+        self.fill_papers(if label_sel.is_some() { &p.label_printer } else { "" }, &p.label_paper);
         self.update_label_controls();
         self.targets = targets;
     }
@@ -421,9 +408,8 @@ impl Settings {
                 .filter(|n| !own.iter().any(|o| o.eq_ignore_ascii_case(n)))
                 .find(|n| logic::looks_like_label_printer(n))
                 .unwrap_or_default();
-            let papers: Vec<String> = spooler::papers(&p.label_printer).into_iter().map(|(_, n)| n).collect();
-            p.label_paper = logic::guess_label_paper(&papers).unwrap_or_default();
-            p.stamp_paper = logic::guess_stamp_paper(&papers).unwrap_or_default();
+            // Format: Standard des Druckers, also die eingelegte Rolle
+            p.label_paper = String::new();
         }
         self.working.push(p);
         self.current = self.working.len() - 1;
@@ -826,8 +812,7 @@ pub fn open(cfg: Arc<Mutex<Config>>, on_saved: Option<Hook>, standalone: bool) {
         ctl("BUTTON", t("Versandetikett (z. B. DHL): Etikettbereich wählen und drucken auf:", "Shipping label (e.g. DHL): select the label area and print on:"), WS_TABSTOP | BS_AUTOCHECKBOX, 0, (x, 430, 428, 22), IDC_LABEL_ON);
         ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, (x + 20, 456, 230, 240), IDC_LABEL_PRN);
         ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, (x + 256, 456, 172, 240), IDC_LABEL_PAPER);
-        ctl("STATIC", t("Internetmarken (einzeln) auf Format:", "Stamps (Internetmarke, one each) on size:"), 0, 0, (x + 20, 491, 232, 18), IDC_LABEL);
-        ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, (x + 256, 488, 172, 240), IDC_STAMP_PAPER);
+        ctl("STATIC", t("Internetmarken kommen in Originalgröße auf dasselbe Etikett.", "Stamps (Internetmarke) are printed in original size on the same label."), 0, 0, (x + 20, 491, 408, 18), IDC_LABEL);
 
         // Unten
         ctl("STATIC", "", 0, 0, (x, 524, 428, 20), IDC_STATUS);

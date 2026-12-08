@@ -464,18 +464,6 @@ pub fn looks_like_label_printer(name: &str) -> bool {
         .any(|k| n.contains(k))
 }
 
-/// Bevorzugtes Etikettenformat für DHL aus den Papierformaten des Druckers.
-pub fn guess_label_paper(papers: &[String]) -> Option<String> {
-    let find = |key: &str| papers.iter().find(|p| p.to_lowercase().contains(key)).cloned();
-    find("2166659").or_else(|| find("dhl")).or_else(|| find("102 x 210")).or_else(|| find("1744907"))
-}
-
-/// Bevorzugtes Etikettenformat für Briefmarken (Internetmarke, ca. 40 × 25 mm).
-pub fn guess_stamp_paper(papers: &[String]) -> Option<String> {
-    let find = |key: &str| papers.iter().find(|p| p.to_lowercase().contains(key)).cloned();
-    find("11354").or_else(|| find("99012")).or_else(|| find("99010")).or_else(|| find("99014"))
-}
-
 /// Sieht der Seitentext nach einer Internetmarke aus? „Deutsche Post“ ist in den PDFs der Post
 /// meist eine Grafik; als Text stehen dort aber „IM“ mit Datum (z. B. „IM 24.09.26“) und der
 /// hexadezimale Markencode in Gruppen wie „A0 0644 5279“ (mindestens zwei solche Zeilen).
@@ -960,11 +948,6 @@ mod tests {
         assert_eq!(fit_in(100, 200, 50, 50), (0, 50, 100, 100));
         assert!(looks_like_label_printer("DYMO Label Writer 5XL on DYMOLW5XL319ac7E"));
         assert!(!looks_like_label_printer("Brother HL-L6210DW series Printer"));
-        let papers: Vec<String> =
-            ["30252 Address", "1744907 4 in x 6 in", "2166659 DHL Labels"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(guess_label_paper(&papers).as_deref(), Some("2166659 DHL Labels"));
-        assert_eq!(guess_label_paper(&papers[..2]).as_deref(), Some("1744907 4 in x 6 in"));
-        assert_eq!(guess_label_paper(&[]), None);
     }
 
     /// Weiße Seite mit schwarzen Rechtecken (x, y, w, h in Pixeln).
@@ -1073,8 +1056,6 @@ im Auftrag"));
         // Paketschein (großer Rahmen) daneben: keine Briefmarken-Seite
         rects.push((20, 300, 200, 280));
         assert!(detect_stamps(&seite(420, 594, &rects), 2.0, true).is_empty());
-        let papers: Vec<String> = ["2166659 DHL Labels", "99012 Large Address"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(guess_stamp_paper(&papers).as_deref(), Some("99012 Large Address"));
     }
 
     #[test]

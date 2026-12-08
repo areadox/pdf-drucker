@@ -58,8 +58,7 @@ Open them via **“Settings …”** in the tray menu, by double-clicking the ic
   - **Open the PDF after saving**
   - **Also print the PDF:** up to 4 printouts, each row with **printer** (Windows default printer or a specific one), **paper tray** (“automatic” or a tray of the printer) and **number of copies** (1–9). Rows set to “– no printout –” are skipped. Example invoice: row 1 letterhead from tray 1, row 2 copy from tray 2, row 3 file copy from tray 3.
   - **Shipping label** – after saving, a window opens in which you select the label area on the PDF; only that area is printed on the chosen **label printer** in the chosen **size** (see [Shipping labels](#shipping-labels-eg-dhl))
-  - **Stamps on size** – label size for detected Internetmarken (e.g. DYMO 11354 or 99012), “same as shipping label” = the same size
-- **Add** asks whether the new printer should print shipping labels. With “Yes”, name (“DHL label”), file name, label printer and size are already filled in – a DYMO and the DHL size 2166659 are detected automatically.
+- **Add** asks whether the new printer should print shipping labels. With “Yes”, name (“DHL label”), file name, label printer and size are already filled in – a DYMO is detected automatically, and the size is set to “Printer's default size”, i.e. the loaded roll as set in Windows.
 - **Save** applies everything immediately. If printers were added, renamed or removed, the app then sets them up in Windows (one administrator prompt).
 
 ### Tray menu
@@ -104,8 +103,7 @@ Per printer in `printers`:
 | `print_printer` | printer of the first printout – only for older versions; older settings are moved to `prints` at start |
 | `label` | shipping label: select the label area after saving and print it |
 | `label_printer` | label printer for it |
-| `label_paper` | paper size of the label printer, name as in the driver (empty = its default) |
-| `stamp_paper` | paper size for detected Internetmarken (empty = like `label_paper`) |
+| `label_paper` | paper size of the label printer, name as in the driver (empty = its default, i.e. the roll set in Windows); also used for Internetmarken |
 
 After changing names or the number of printers: run `PDF-Ablage.exe sync` as administrator or choose “Check / repair printers …” in the tray menu.
 
@@ -132,7 +130,7 @@ Shipping portals such as DHL usually deliver the label as an A4 PDF with notes a
 
 If you print a sheet of Deutsche Post Internetmarken (A4, up to 21 stamps) to a shipping label printer, PDF-Ablage detects the individual stamps (matrix code with “Deutsche Post”, date and price) and outlines them in green:
 
-- Each stamp goes in **original size** on its own label, in the size “Stamps on size”. Small labels such as DYMO 11354 (57 × 32 mm) or 99012 (89 × 36 mm) fit well; these sizes are suggested automatically.
+- Each stamp goes in **original size** on its own label – on the roll currently in the label printer, i.e. the same size as for shipping labels. No separate size setting is needed: the label size is only used to center the stamp and to shrink it if the label is smaller than the stamp.
 - Clicking a stamp removes it or adds it back – e.g. for stamps that have already been printed.
 - “Select an area myself instead” switches to the normal area selection.
 - Detection works on the page image: groups of code and text in stamp size (about 20–80 × 10–50 mm). If there is something large such as a parcel label on the page, nothing is detected; narrow strips under 10 mm such as headers, footers or cut lines do not interfere as long as they do not touch the stamps directly. A single stamp is detected if it contains a matrix code (roughly square field of 6–22 mm with a code pattern) or if the text of the PDF looks like an Internetmarke (“IM” with a date such as “IM 24.09.26”, at least two hexadecimal stamp codes such as “A0 0644 5279”). This also works if the printing program turns the text into an image.
