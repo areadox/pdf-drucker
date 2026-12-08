@@ -171,6 +171,29 @@ pub fn papers(printer: &str) -> Vec<(u16, String)> {
     capability_names(printer, DC_PAPERS, DC_PAPERNAMES, 64)
 }
 
+/// Größe des Papierformats Nummer `id` in Zehntelmillimetern (Breite, Höhe).
+pub fn paper_size(printer: &str, id: u16) -> Option<(i32, i32)> {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::Storage::Xps::{DeviceCapabilitiesW, DC_PAPERSIZE, DC_PAPERS};
+    let name = wide(printer);
+    let port = port_name(printer).map(|p| wide(&p));
+    let port_ptr = port.as_ref().map_or(null(), |p| p.as_ptr());
+    unsafe {
+        let n = DeviceCapabilitiesW(name.as_ptr(), port_ptr, DC_PAPERS, null_mut(), null());
+        if n <= 0 {
+            return None;
+        }
+        let mut ids = vec![0u16; n as usize];
+        let mut sizes = vec![POINT { x: 0, y: 0 }; n as usize];
+        if DeviceCapabilitiesW(name.as_ptr(), port_ptr, DC_PAPERS, ids.as_mut_ptr(), null()) != n
+            || DeviceCapabilitiesW(name.as_ptr(), port_ptr, DC_PAPERSIZE, sizes.as_mut_ptr() as *mut u16, null()) != n
+        {
+            return None;
+        }
+        ids.iter().position(|&i| i == id).map(|i| (sizes[i].x, sizes[i].y)).filter(|&(w, h)| w > 0 && h > 0)
+    }
+}
+
 /// Papierfächer des Druckers aus dem Treiber: (Nummer, Name), z. B. (258, "Fach 2").
 pub fn bins(printer: &str) -> Vec<(u16, String)> {
     use windows_sys::Win32::Storage::Xps::{DC_BINNAMES, DC_BINS};

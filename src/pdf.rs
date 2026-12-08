@@ -373,35 +373,73 @@ fn driver_devmode(printer: &str, edit: impl FnOnce(&mut DEVMODEW)) -> Option<Vec
     }
 }
 
+/// Papierformat (Nummer, Name) aus fertigen Druckereinstellungen.
+fn devmode_paper(buf: &[u64]) -> (u16, String) {
+    let d = unsafe { &*(buf.as_ptr() as *const DEVMODEW) };
+    let id = unsafe { d.Anonymous1.Anonymous1.dmPaperSize } as u16;
+    let end = d.dmFormName.iter().position(|&c| c == 0).unwrap_or(CCHFORMNAME as usize);
+    (id, String::from_utf16_lossy(&d.dmFormName[..end]))
+}
+
 /// Druckereinstellungen (DEVMODE) mit dem Papierformat `paper` im Hochformat.
+///
+/// Der Formatname (dmFormName) entscheidet bei Treibern wie dem von DYMO, welches Etikett der
+/// Drucker erwartet; passt er nicht zur eingelegten Rolle, meldet ein LabelWriter 5XL eine
+/// Störung. Treiber übernehmen das Format unterschiedlich, deshalb zwei Wege:
+/// 1. Nummer und Größe ohne Namen – der Treiber trägt den passenden Namen selbst ein.
+/// 2. Nur der Name.
+///
+/// Genommen wird der erste Weg, nach dem Treiber den gewünschten Namen meldet.
 fn devmode_with_paper(printer: &str, paper: &str) -> Option<Vec<u64>> {
     let paper_id = spooler::papers(printer).into_iter().find(|(_, n)| n == paper)?.0;
-    let buf = driver_devmode(printer, |d| {
-        // Die Grundeinstellungen des Treibers enthalten meist schon ein Format als Namen
-        // (dmFormName) und manchmal eine eigene Größe (Länge/Breite). Viele Treiber – auch der
-        // von DYMO – richten sich nach dem Namen statt nach der Nummer: Ohne ihn zu ersetzen,
-        // bekäme der Drucker weiter das Standardformat und meldet bei anderer Rolle eine Störung.
-        d.dmFields &= !(DM_PAPERLENGTH | DM_PAPERWIDTH | DM_FORMNAME);
-        d.dmFields |= DM_PAPERSIZE | DM_ORIENTATION;
-        unsafe {
-            d.Anonymous1.Anonymous1.dmPaperSize = paper_id as i16;
-            d.Anonymous1.Anonymous1.dmOrientation = DMORIENT_PORTRAIT as i16;
+    let size = spooler::paper_size(printer, paper_id);
+    let form: Vec<u16> = paper.encode_utf16().collect();
+    let base = |d: &mut DEVMODEW| {
+        d.dmFields &= !(DM_PAPERLENGTH | DM_PAPERWIDTH | DM_FORMNAME | DM_PAPERSIZE);
+        d.dmFormName = [0; CCHFORMNAME as usize];
+        d.dmFields |= DM_ORIENTATION;
+        unsafe { d.Anonymous1.Anonymous1.dmOrientation = DMORIENT_PORTRAIT as i16 };
+    };
+    let by_number = driver_devmode(printer, |d| {
+        base(d);
+        d.dmFields |= DM_PAPERSIZE;
+        unsafe { d.Anonymous1.Anonymous1.dmPaperSize = paper_id as i16 };
+        if let Some((w, h)) = size {
+            d.dmFields |= DM_PAPERWIDTH | DM_PAPERLENGTH;
+            unsafe {
+                d.Anonymous1.Anonymous1.dmPaperWidth = w as i16;
+                d.Anonymous1.Anonymous1.dmPaperLength = h as i16;
+            }
         }
-        let form: Vec<u16> = paper.encode_utf16().collect();
-        if form.len() < CCHFORMNAME as usize {
-            d.dmFormName = [0; CCHFORMNAME as usize];
-            d.dmFormName[..form.len()].copy_from_slice(&form);
-            d.dmFields |= DM_FORMNAME;
-        }
-    })?;
-    let d = unsafe { &*(buf.as_ptr() as *const DEVMODEW) };
-    let got = unsafe { d.Anonymous1.Anonymous1.dmPaperSize } as u16;
-    let end = d.dmFormName.iter().position(|&c| c == 0).unwrap_or(CCHFORMNAME as usize);
-    let got_form = String::from_utf16_lossy(&d.dmFormName[..end]);
-    if got != paper_id || (!got_form.is_empty() && got_form != paper) {
-        log_warn!("{printer}: Treiber hat das Format „{paper}“ ({paper_id}) als „{got_form}“ ({got}) übernommen.");
+    });
+    let ok = |buf: &Option<Vec<u64>>| buf.as_deref().map(devmode_paper).is_some_and(|(id, f)| id == paper_id && f == paper);
+    if ok(&by_number) {
+        return by_number;
     }
-    Some(buf)
+    let by_name = (form.len() < CCHFORMNAME as usize)
+        .then(|| {
+            driver_devmode(printer, |d| {
+                base(d);
+                d.dmFormName[..form.len()].copy_from_slice(&form);
+                d.dmFields |= DM_FORMNAME;
+            })
+        })
+        .flatten();
+    if ok(&by_name) {
+        log_info!("{printer}: Format „{paper}“ über den Namen übergeben.");
+        return by_name;
+    }
+    let report = |b: &Option<Vec<u64>>| {
+        b.as_deref().map(devmode_paper).map_or("–".to_string(), |(id, f)| format!("„{f}“ ({id})"))
+    };
+    log_warn!(
+        "{printer}: Treiber übernimmt das Format „{paper}“ ({paper_id}) nicht – per Nummer: {}, per Name: {}. \
+         Bitte in den Druckeinstellungen von Windows dieses Format als Standard setzen und in \
+         PDF-Ablage „Standardformat des Druckers“ wählen.",
+        report(&by_number),
+        report(&by_name)
+    );
+    by_number.or(by_name)
 }
 
 /// Druckereinstellungen (DEVMODE) mit dem Papierfach `tray` (Name wie im Treiber).
