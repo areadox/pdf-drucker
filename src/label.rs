@@ -149,7 +149,7 @@ fn detect_all(pdf: &PdfPrinter, path: &std::path::Path, pages: usize) -> Vec<Sta
     for page in 0..pages.min(DETECT_MAX_PAGES) {
         let Ok(img) = pdf.render_page(path, page, scale) else { continue };
         let text = pdf.page_text(path, page);
-        let post = text.contains("deutsche post") || text.contains("internetmarke");
+        let post = logic::is_internetmarke_text(&text);
         for area in logic::detect_stamps(&img, DETECT_PX_PER_MM, post) {
             out.push(Stamp { page, area, on: true });
         }

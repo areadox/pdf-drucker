@@ -457,6 +457,32 @@ pub fn guess_stamp_paper(papers: &[String]) -> Option<String> {
     find("11354").or_else(|| find("99012")).or_else(|| find("99010")).or_else(|| find("99014"))
 }
 
+/// Sieht der Seitentext nach einer Internetmarke aus? „Deutsche Post“ ist in den PDFs der Post
+/// meist eine Grafik; als Text stehen dort aber „IM“ mit Datum (z. B. „IM 24.09.26“) und der
+/// Markencode in Gruppen wie „A0 0644 5279“.
+pub fn is_internetmarke_text(text: &str) -> bool {
+    let t = text.to_lowercase();
+    if t.contains("deutsche post") || t.contains("internetmarke") {
+        return true;
+    }
+    let date = |s: &str| {
+        let c: Vec<char> = s.chars().take(8).collect();
+        c.len() == 8
+            && c.iter().enumerate().all(|(i, ch)| if i == 2 || i == 5 { *ch == '.' } else { ch.is_ascii_digit() })
+    };
+    let code = |line: &str| {
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        parts.len() == 3
+            && parts[0].len() == 2
+            && parts[1].len() == 4
+            && parts[2].len() == 4
+            && parts.iter().all(|p| p.chars().all(|c| c.is_ascii_alphanumeric()))
+            && parts[1..].iter().all(|p| p.chars().any(|c| c.is_ascii_digit()))
+    };
+    let im_date = t.lines().any(|l| l.trim().strip_prefix("im").is_some_and(|r| date(r.trim_start())));
+    im_date || t.lines().filter(|l| code(l.trim())).count() >= 2
+}
+
 /// Pixelrechteck (x0, y0, x1, y1), x1/y1 ausschließlich.
 pub type PxRect = (usize, usize, usize, usize);
 
@@ -890,6 +916,23 @@ mod tests {
             }
         }
         img
+    }
+
+    #[test]
+    fn internetmarke_am_text() {
+        // So steht es in einer echten Internetmarke (Logo „Deutsche Post“ ist eine Grafik)
+        assert!(is_internetmarke_text("IM 24.09.26
+1,10
+A0 0644 5279
+00 0000 001A
+"));
+        assert!(is_internetmarke_text("A0 0644 5279
+00 0000 001A"));
+        assert!(is_internetmarke_text("Deutsche Post"));
+        assert!(!is_internetmarke_text("Rechnung Nr. 4711
+IMPORT 2026
+im Auftrag"));
+        assert!(!is_internetmarke_text(""));
     }
 
     #[test]

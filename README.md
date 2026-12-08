@@ -123,7 +123,7 @@ Druckt man einen Bogen Internetmarken der Deutschen Post (A4, bis zu 21 Marken) 
 - Jede Marke kommt in **Originalgröße** auf ein eigenes Etikett, im Format „Internetmarken auf Format“. Gut passen kleine Etiketten wie DYMO 11354 (57 × 32 mm) oder 99012 (89 × 36 mm); diese Formate werden automatisch vorgeschlagen.
 - Ein Klick auf eine Marke nimmt sie heraus oder wieder hinein – z. B. für Marken, die schon gedruckt sind.
 - „Stattdessen Bereich selbst wählen“ schaltet auf die normale Bereichsauswahl um.
-- Erkannt wird über das Seitenbild: Gruppen von Code und Text in Briefmarkengröße (etwa 20–80 × 10–50 mm). Steht etwas Großes wie ein Paketschein auf der Seite, wird nichts erkannt. Eine einzelne Marke wird nur erkannt, wenn „Deutsche Post“ oder „Internetmarke“ als Text in der PDF steht.
+- Erkannt wird über das Seitenbild: Gruppen von Code und Text in Briefmarkengröße (etwa 20–80 × 10–50 mm). Steht etwas Großes wie ein Paketschein auf der Seite, wird nichts erkannt. Eine einzelne Marke wird nur erkannt, wenn der Text der PDF nach Internetmarke aussieht („IM“ mit Datum wie „IM 24.09.26“, Markencode wie „A0 0644 5279“ oder „Deutsche Post“).
 
 ## Dateinamen-Vorlage
 
