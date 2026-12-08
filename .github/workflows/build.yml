@@ -204,7 +204,12 @@ jobs:
           if (-not (Test-Path $druckOut)) { throw 'Automatischer Ausdruck ist nicht angekommen' }
           for ($i = 0; $i -lt 40 -and -not (Test-Path $druckOut2); $i++) { Start-Sleep 1 }
           if (-not (Test-Path $druckOut2)) { throw 'Zweiter Ausdruck (Testdrucker2) ist nicht angekommen' }
-          $zwei = @(Select-String -Path $log -Pattern 'Gedruckt .* auf Testdrucker2, 2×')
+          # Ausdrucke laufen nacheinander im Hintergrund: warten, bis alle drei durch sind
+          for ($i = 0; $i -lt 60; $i++) {
+            $zwei = @(Select-String -Path $log -Pattern 'Gedruckt .* auf Testdrucker2, 2×')
+            if ($zwei.Count -ge 3) { break }
+            Start-Sleep 1
+          }
           if ($zwei.Count -lt 3) { throw "Ausdrucke mit 2 Exemplaren auf Testdrucker2 fehlen im Protokoll ($($zwei.Count) von 3)" }
           Write-Output "::notice title=Mehrere Ausdrucke::Jede Rechnung auf zwei Druckern ausgedruckt, auf dem zweiten in 2 Exemplaren"
 
