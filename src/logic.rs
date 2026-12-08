@@ -546,6 +546,37 @@ pub fn find_blocks(img: &Image, gap: usize) -> Vec<PxRect> {
     boxes
 }
 
+/// Enthält der Bereich `b` einen Matrixcode? Gesucht wird ein etwa quadratisches Feld von
+/// 6–22 mm, in dem etwa die Hälfte der Pixel dunkel ist (Text und Logo sind kleiner oder
+/// lichter). So wird eine Internetmarke auch erkannt, wenn die PDF keinen Text mehr enthält.
+pub fn has_matrix_code(img: &Image, b: PxRect, px_per_mm: f64) -> bool {
+    let sub = img.crop([
+        b.0 as f64 / img.w as f64,
+        b.1 as f64 / img.h as f64,
+        b.2 as f64 / img.w as f64,
+        b.3 as f64 / img.h as f64,
+    ]);
+    let gap = (0.6 * px_per_mm).round().max(1.0) as usize;
+    find_blocks(&sub, gap).into_iter().any(|m| {
+        let (w, h) = ((m.2 - m.0) as f64 / px_per_mm, (m.3 - m.1) as f64 / px_per_mm);
+        if !(6.0..=22.0).contains(&w) || !(6.0..=22.0).contains(&h) || w / h < 0.75 || w / h > 1.33 {
+            return false;
+        }
+        let mut dark = 0usize;
+        for y in m.1..m.3 {
+            for x in m.0..m.2 {
+                let p = sub.px[y * sub.w + x];
+                let (bl, g, r) = (p & 0xFF, (p >> 8) & 0xFF, (p >> 16) & 0xFF);
+                if (299 * r + 587 * g + 114 * bl) / 1000 < 128 {
+                    dark += 1;
+                }
+            }
+        }
+        let share = dark as f64 / ((m.2 - m.0) * (m.3 - m.1)).max(1) as f64;
+        (0.25..=0.75).contains(&share)
+    })
+}
+
 /// Findet Internetmarken auf einer Seite, die mit `px_per_mm` Pixeln je Millimeter dargestellt ist.
 /// Gibt die Marken als Anteile der Seite zurück (mit 2 mm Rand), in Lesereihenfolge.
 /// Leer, wenn die Seite nicht wie ein Bogen Internetmarken aussieht.
@@ -561,7 +592,9 @@ pub fn detect_stamps(img: &Image, px_per_mm: f64, has_post_text: bool) -> Vec<[f
         return Vec::new();
     }
     let mut stamps: Vec<PxRect> = blocks.iter().copied().filter(is_stamp).collect();
-    if stamps.is_empty() || !(has_post_text || stamps.len() >= 2) {
+    // Eine Marke allein braucht einen Beleg: Post-Text in der PDF oder ein Matrixcode im Bild
+    let proven = has_post_text || stamps.len() >= 2 || stamps.iter().any(|s| has_matrix_code(img, *s, px_per_mm));
+    if stamps.is_empty() || !proven {
         return Vec::new();
     }
     // Abgesplitterte Teile (z. B. eine Textzeile) der nächstgelegenen Marke zuschlagen,
@@ -935,6 +968,30 @@ im Auftrag"));
         assert!(!is_internetmarke_text(""));
     }
 
+    /// Matrixcode-ähnliches Muster: Rand schwarz, innen Schachbrett aus `m`-Pixel-Modulen.
+    fn matrix(img: &mut Image, x: usize, y: usize, size: usize, m: usize) {
+        for yy in 0..size {
+            for xx in 0..size {
+                let rand = xx < m || yy >= size - m;
+                if rand || ((xx / m) + (yy / m)) % 2 == 0 {
+                    img.px[(y + yy) * img.w + x + xx] = 0xFF00_0000;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn einzelne_marke_am_matrixcode() {
+        // A4 bei 4 px/mm, eine Marke: Matrixcode 12 mm, rechts daneben Textzeilen, kein PDF-Text
+        let mut img = seite(840, 1188, &[(232, 160, 100, 10), (232, 176, 60, 10), (232, 212, 70, 8), (232, 224, 70, 8)]);
+        matrix(&mut img, 176, 180, 48, 2);
+        let s = detect_stamps(&img, 4.0, false);
+        assert_eq!(s.len(), 1);
+        // Volle schwarze Fläche statt Code ist kein Matrixcode
+        let flaeche = seite(840, 1188, &[(232, 160, 100, 10), (232, 176, 60, 10), (176, 180, 48, 48), (232, 212, 70, 8)]);
+        assert!(detect_stamps(&flaeche, 4.0, false).is_empty());
+    }
+
     #[test]
     fn bloecke_finden() {
         // Zwei Teile mit 3 px Abstand gehören zusammen, ein dritter weit weg nicht
@@ -966,7 +1023,7 @@ im Auftrag"));
         let s2 = detect_stamps(&seite(420, 594, &mit_teil), 2.0, true);
         assert_eq!(s2.len(), 3);
         assert!((s2[2][2] - 132.0 / 420.0).abs() < 1e-9);
-        // Eine einzelne Marke nur mit „Deutsche Post“ im Text
+        // Eine einzelne Marke aus vollen Flächen: nur mit Post-Text (kein Matrixmuster)
         let eine = seite(420, 594, &marke(40, 60));
         assert_eq!(detect_stamps(&eine, 2.0, true).len(), 1);
         assert!(detect_stamps(&eine, 2.0, false).is_empty());
