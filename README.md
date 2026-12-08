@@ -26,6 +26,7 @@ Stand: November 2026, Angaben laut Herstellerseiten bzw. Download-Portalen (heis
 - **Ablage an mehreren Orten gleichzeitig**, z. B. lokal, in der Nextcloud und auf dem NAS.
 - **Papier und PDF zugleich:** Die PDF wird gespeichert und zusätzlich auf einem echten Drucker ausgegeben.
 - **Versandetiketten (z. B. DHL):** Die PDF wird abgelegt, und nur das Etikett daraus kommt aus dem Etikettendrucker (z. B. DYMO LabelWriter mit Etiketten 102 × 210 mm).
+- **Internetmarken der Deutschen Post:** werden auf dem A4-Bogen erkannt und einzeln in Originalgröße auf Etiketten gedruckt.
 
 Sie können **bis zu fünf PDF-Drucker** einrichten, jeder mit eigenem Namen, eigener Dateinamen-Vorlage und eigenen Speicherorten – z. B. „PDF-Ablage Rechnungen“ in den Rechnungsordner und „PDF-Ablage Belege“ in den Belegordner. Jeder Drucker kann **bis zu fünf Speicherorte** haben; die PDF wird in allen abgelegt.
 
@@ -53,6 +54,7 @@ Sie können **bis zu fünf PDF-Drucker** einrichten, jeder mit eigenem Namen, ei
   - **PDF nach dem Speichern öffnen**
   - **PDF zusätzlich ausdrucken auf:** Windows-Standarddrucker oder ein bestimmter Drucker
   - **Versandetikett** – nach dem Speichern öffnet sich ein Fenster, in dem Sie auf der PDF den Etikettbereich wählen; nur dieser wird auf den gewählten **Etikettendrucker** im gewählten **Format** gedruckt (siehe [Versandetiketten](#versandetiketten-z-b-dhl))
+  - **Internetmarken auf Format** – Etikettenformat für erkannte Internetmarken (z. B. DYMO 11354 oder 99012), „wie Paketschein“ = dasselbe Format
 - **Hinzufügen** fragt, ob der neue Drucker Versandetiketten drucken soll. Bei „Ja“ sind Name („DHL-Etikett“), Dateiname, Etikettendrucker und Format schon vorausgefüllt – ein DYMO und das DHL-Format 2166659 werden automatisch erkannt.
 - **Speichern** übernimmt alles sofort. Wurden Drucker hinzugefügt, umbenannt oder entfernt, richtet die App sie danach in Windows ein (eine Administrator-Abfrage).
 
@@ -95,6 +97,7 @@ Je Drucker in `printers`:
 | `label` | Versandetikett: nach dem Speichern Etikettbereich wählen und drucken |
 | `label_printer` | Etikettendrucker dafür |
 | `label_paper` | Papierformat des Etikettendruckers, Name wie im Treiber (leer = dessen Standard) |
+| `stamp_paper` | Papierformat für erkannte Internetmarken (leer = wie `label_paper`) |
 
 Nach Änderungen an Namen oder an der Anzahl der Drucker: `PDF-Ablage.exe sync` als Administrator ausführen oder im Tray-Menü „Drucker prüfen / reparieren …“ wählen.
 
@@ -112,6 +115,15 @@ Versandportale wie DHL liefern das Etikett meist als A4-PDF mit Hinweisen und Ei
 - Gedruckt wird in der Auflösung des Etikettendruckers, nicht verkleinert aus der Bildschirmansicht.
 - Ausgelegt für DYMO LabelWriter 5XL mit Etiketten 2166659 (102 × 210 mm, im Treiber „2166659 DHL Labels“). Andere Etikettendrucker gehen genauso, sofern ihr Treiber das Format anbietet.
 - Gemerkte Bereiche: `C:\ProgramData\PDFDrucker\etikett.json`.
+
+### Internetmarken
+
+Druckt man einen Bogen Internetmarken der Deutschen Post (A4, bis zu 21 Marken) auf einen Versandetikett-Drucker, erkennt PDF-Ablage die einzelnen Marken (Matrixcode mit „Deutsche Post“, Datum und Preis) und zeigt sie grün umrandet:
+
+- Jede Marke kommt in **Originalgröße** auf ein eigenes Etikett, im Format „Internetmarken auf Format“. Gut passen kleine Etiketten wie DYMO 11354 (57 × 32 mm) oder 99012 (89 × 36 mm); diese Formate werden automatisch vorgeschlagen.
+- Ein Klick auf eine Marke nimmt sie heraus oder wieder hinein – z. B. für Marken, die schon gedruckt sind.
+- „Stattdessen Bereich selbst wählen“ schaltet auf die normale Bereichsauswahl um.
+- Erkannt wird über das Seitenbild: Gruppen von Code und Text in Briefmarkengröße (etwa 20–80 × 10–50 mm). Steht etwas Großes wie ein Paketschein auf der Seite, wird nichts erkannt. Eine einzelne Marke wird nur erkannt, wenn „Deutsche Post“ oder „Internetmarke“ als Text in der PDF steht.
 
 ## Dateinamen-Vorlage
 
@@ -240,10 +252,10 @@ PDF-Ablage.exe version
 | `src/watch.rs` | Empfang über die Named Pipe, Ablage in allen Speicherorten, Neustart leerer Übertragungen, Druck-Warteschlange |
 | `src/spooler.rs` | Druckerliste, Druckaufträge, Dokumentname, Anschlüsse und Treiber |
 | `src/pdf.rs` | PDF rendern (pdfium) und drucken (GDI), Etikettendrucker mit festem Papierformat |
-| `src/label.rs` | Fenster „Versandetikett drucken“: Bereich wählen, Vorschau, Etikettendruck |
+| `src/label.rs` | Fenster „Versandetikett drucken“: Bereich wählen, Internetmarken, Vorschau, Etikettendruck |
 | `src/install.rs` | Drucker in Windows anlegen/umbenennen/reparieren/entfernen, Prüfung, Autostart |
 | `src/update.rs` | Updates über GitHub Releases |
-| `src/logic.rs` | Dateinamen-Vorlage und -Bereinigung, Druckerprüfung, Versionen, Test-PDF, Bildausschnitt/Drehung fürs Etikett (mit Tests) |
+| `src/logic.rs` | Dateinamen-Vorlage und -Bereinigung, Druckerprüfung, Versionen, Test-PDF, Bildausschnitt/Drehung fürs Etikett, Erkennung von Internetmarken (mit Tests) |
 | `src/logging.rs` | Protokoll |
 | `installer/pdf-ablage.iss` | Inno-Setup-Installer |
 | `scripts/drucker-defekt-simulieren.ps1` | kaputten Drucker simulieren, Selbstreparatur testen |

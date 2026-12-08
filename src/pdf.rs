@@ -66,6 +66,17 @@ impl PdfPrinter {
         to_image(&bitmap).with_context(|| format!("Seite {} konnte nicht dargestellt werden.", index + 1))
     }
 
+    /// Text der Seite `index` (klein geschrieben), leer wenn keiner lesbar ist.
+    pub fn page_text(&self, path: &Path, index: usize) -> String {
+        let text = || -> Result<String> {
+            let doc = self.load(path)?;
+            let page = doc.pages().get(index as u16).map_err(pe)?;
+            let text = page.text().map_err(pe)?.all();
+            Ok(text.to_lowercase())
+        };
+        text().unwrap_or_default()
+    }
+
     fn load(&self, path: &Path) -> Result<PdfDocument<'_>> {
         self.pdfium
             .load_pdf_from_file(path, None)
@@ -226,6 +237,9 @@ pub struct LabelPrinter {
     /// Bedruckbare Fläche in Gerätepixeln
     pub width: i32,
     pub height: i32,
+    /// Auflösung (Punkte je Zoll)
+    pub dpi_x: i32,
+    pub dpi_y: i32,
 }
 
 impl LabelPrinter {
@@ -241,15 +255,23 @@ impl LabelPrinter {
             bail!("Drucker '{printer}' ist nicht erreichbar.");
         }
         let dc = Dc(hdc);
-        let (width, height) = unsafe { (GetDeviceCaps(dc.0, HORZRES as _), GetDeviceCaps(dc.0, VERTRES as _)) };
+        let caps = |i: u32| unsafe { GetDeviceCaps(dc.0, i as _) };
+        let (width, height) = (caps(HORZRES), caps(VERTRES));
         if width <= 0 || height <= 0 {
             bail!("Drucker '{printer}' meldet kein Papierformat.");
         }
-        Ok(Self { dc, name: printer.to_string(), width, height })
+        let (dpi_x, dpi_y) = (caps(LOGPIXELSX).max(72), caps(LOGPIXELSY).max(72));
+        Ok(Self { dc, name: printer.to_string(), width, height, dpi_x, dpi_y })
     }
 
     /// Druckt `img` zentriert und so groß wie möglich auf eine Seite.
     pub fn print(&self, img: &Image, doc_name: &str) -> Result<()> {
+        self.print_pages(std::slice::from_ref(img), false, doc_name)
+    }
+
+    /// Druckt jedes Bild auf ein eigenes Etikett, zentriert. `actual_size`: Bilder sind in
+    /// Druckerauflösung dargestellt und werden 1:1 gedruckt (nur verkleinert, wenn zu groß).
+    pub fn print_pages(&self, imgs: &[Image], actual_size: bool, doc_name: &str) -> Result<()> {
         let name = wide(doc_name);
         let info = DOCINFOW {
             cbSize: std::mem::size_of::<DOCINFOW>() as i32,
@@ -263,11 +285,18 @@ impl LabelPrinter {
             if StartDocW(self.dc.0, &info) <= 0 {
                 bail!("Druckauftrag auf '{printer}' konnte nicht gestartet werden.");
             }
-            let (x, y, w, h) = logic::fit_in(self.width, self.height, img.w, img.h);
-            let ok = StartPage(self.dc.0) > 0 && draw_image(self.dc.0, img, x, y, w, h) && EndPage(self.dc.0) > 0;
-            if !ok {
-                AbortDoc(self.dc.0);
-                bail!("Das Etikett konnte nicht an '{printer}' übergeben werden.");
+            for (i, img) in imgs.iter().enumerate() {
+                let fits = img.w as i32 <= self.width && img.h as i32 <= self.height;
+                let (x, y, w, h) = if actual_size && fits {
+                    ((self.width - img.w as i32) / 2, (self.height - img.h as i32) / 2, img.w as i32, img.h as i32)
+                } else {
+                    logic::fit_in(self.width, self.height, img.w, img.h)
+                };
+                let ok = StartPage(self.dc.0) > 0 && draw_image(self.dc.0, img, x, y, w, h) && EndPage(self.dc.0) > 0;
+                if !ok {
+                    AbortDoc(self.dc.0);
+                    bail!("Etikett {} konnte nicht an '{printer}' übergeben werden.", i + 1);
+                }
             }
             EndDoc(self.dc.0);
         }

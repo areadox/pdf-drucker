@@ -451,6 +451,123 @@ pub fn guess_label_paper(papers: &[String]) -> Option<String> {
     find("2166659").or_else(|| find("dhl")).or_else(|| find("102 x 210")).or_else(|| find("1744907"))
 }
 
+/// Bevorzugtes Etikettenformat für Briefmarken (Internetmarke, ca. 40 × 25 mm).
+pub fn guess_stamp_paper(papers: &[String]) -> Option<String> {
+    let find = |key: &str| papers.iter().find(|p| p.to_lowercase().contains(key)).cloned();
+    find("11354").or_else(|| find("99012")).or_else(|| find("99010")).or_else(|| find("99014"))
+}
+
+/// Pixelrechteck (x0, y0, x1, y1), x1/y1 ausschließlich.
+pub type PxRect = (usize, usize, usize, usize);
+
+/// Findet zusammenhängende dunkle Bereiche (z. B. einzelne Briefmarken). Dunkle Pixel, die
+/// höchstens `gap` Pixel auseinander liegen, gehören zum selben Bereich; ab `2 * gap` sicher nicht.
+pub fn find_blocks(img: &Image, gap: usize) -> Vec<PxRect> {
+    let cell = gap.max(1);
+    let (gw, gh) = (img.w.div_ceil(cell), img.h.div_ceil(cell));
+    let dark = |p: u32| {
+        let (b, g, r) = (p & 0xFF, (p >> 8) & 0xFF, (p >> 16) & 0xFF);
+        // Alles, was nicht (fast) weiß ist – auch hellgraue Kanten kleiner Schrift
+        (299 * r + 587 * g + 114 * b) / 1000 < 200
+    };
+    // Zellen mit dunklen Pixeln
+    let mut on = vec![false; gw * gh];
+    for y in 0..img.h {
+        for x in 0..img.w {
+            if dark(img.px[y * img.w + x]) {
+                on[(y / cell) * gw + x / cell] = true;
+            }
+        }
+    }
+    // Zusammenhängende Zellen (8 Nachbarn) zu Bereichen zusammenfassen
+    let mut label = vec![usize::MAX; gw * gh];
+    let mut count = 0;
+    for start in 0..gw * gh {
+        if !on[start] || label[start] != usize::MAX {
+            continue;
+        }
+        label[start] = count;
+        let mut stack = vec![start];
+        while let Some(i) = stack.pop() {
+            let (cx, cy) = ((i % gw) as isize, (i / gw) as isize);
+            for dy in -1..=1isize {
+                for dx in -1..=1isize {
+                    let (nx, ny) = (cx + dx, cy + dy);
+                    if nx < 0 || ny < 0 || nx >= gw as isize || ny >= gh as isize {
+                        continue;
+                    }
+                    let j = ny as usize * gw + nx as usize;
+                    if on[j] && label[j] == usize::MAX {
+                        label[j] = count;
+                        stack.push(j);
+                    }
+                }
+            }
+        }
+        count += 1;
+    }
+    // Genaue Grenzen aus den dunklen Pixeln
+    let mut boxes = vec![(usize::MAX, usize::MAX, 0usize, 0usize); count];
+    for y in 0..img.h {
+        for x in 0..img.w {
+            if dark(img.px[y * img.w + x]) {
+                let b = &mut boxes[label[(y / cell) * gw + x / cell]];
+                *b = (b.0.min(x), b.1.min(y), b.2.max(x + 1), b.3.max(y + 1));
+            }
+        }
+    }
+    boxes.sort_by_key(|b| (b.1, b.0));
+    boxes
+}
+
+/// Findet Internetmarken auf einer Seite, die mit `px_per_mm` Pixeln je Millimeter dargestellt ist.
+/// Gibt die Marken als Anteile der Seite zurück (mit 2 mm Rand), in Lesereihenfolge.
+/// Leer, wenn die Seite nicht wie ein Bogen Internetmarken aussieht.
+pub fn detect_stamps(img: &Image, px_per_mm: f64, has_post_text: bool) -> Vec<[f64; 4]> {
+    let blocks = find_blocks(img, (4.0 * px_per_mm).round() as usize);
+    let mm = |px: usize| px as f64 / px_per_mm;
+    let is_stamp = |b: &PxRect| {
+        let (w, h) = (mm(b.2 - b.0), mm(b.3 - b.1));
+        (20.0..=80.0).contains(&w) && (10.0..=50.0).contains(&h)
+    };
+    // Etwas Großes (z. B. ein Paketschein) auf der Seite: keine Briefmarken-Seite
+    if blocks.iter().any(|b| mm(b.2 - b.0) > 80.0 || mm(b.3 - b.1) > 50.0) {
+        return Vec::new();
+    }
+    let mut stamps: Vec<PxRect> = blocks.iter().copied().filter(is_stamp).collect();
+    if stamps.is_empty() || !(has_post_text || stamps.len() >= 2) {
+        return Vec::new();
+    }
+    // Abgesplitterte Teile (z. B. eine Textzeile) der nächstgelegenen Marke zuschlagen,
+    // wenn sie höchstens 6 mm entfernt sind; sonst ignorieren (Staub, Schnittmarken)
+    let near = (6.0 * px_per_mm) as usize;
+    for b in blocks.iter().filter(|b| !is_stamp(b)) {
+        let dist = |s: &PxRect| {
+            let dx = s.0.saturating_sub(b.2).max(b.0.saturating_sub(s.2));
+            let dy = s.1.saturating_sub(b.3).max(b.1.saturating_sub(s.3));
+            dx.max(dy)
+        };
+        if let Some(s) = stamps.iter_mut().filter(|s| dist(s) <= near).min_by_key(|s| dist(s)) {
+            *s = (s.0.min(b.0), s.1.min(b.1), s.2.max(b.2), s.3.max(b.3));
+        }
+    }
+    // Lesereihenfolge: Zeilen (Mitte auf 10 mm gerundet), darin von links nach rechts
+    stamps.sort_by_key(|b| (((b.1 + b.3) as f64 / 2.0 / px_per_mm / 10.0).round() as i64, b.0));
+    let pad = 2.0 * px_per_mm;
+    let (w, h) = (img.w as f64, img.h as f64);
+    stamps
+        .iter()
+        .map(|b| {
+            [
+                ((b.0 as f64 - pad) / w).max(0.0),
+                ((b.1 as f64 - pad) / h).max(0.0),
+                ((b.2 as f64 + pad) / w).min(1.0),
+                ((b.3 as f64 + pad) / h).min(1.0),
+            ]
+        })
+        .collect()
+}
+
 /// Zweiseitige Test-PDF (Hoch- und Querformat).
 pub fn test_pdf_bytes() -> Vec<u8> {
     let pages = [
@@ -760,6 +877,61 @@ mod tests {
         assert_eq!(guess_label_paper(&papers).as_deref(), Some("2166659 DHL Labels"));
         assert_eq!(guess_label_paper(&papers[..2]).as_deref(), Some("1744907 4 in x 6 in"));
         assert_eq!(guess_label_paper(&[]), None);
+    }
+
+    /// Weiße Seite mit schwarzen Rechtecken (x, y, w, h in Pixeln).
+    fn seite(w: usize, h: usize, rects: &[(usize, usize, usize, usize)]) -> Image {
+        let mut img = Image { w, h, px: vec![0xFFFF_FFFF; w * h] };
+        for &(x, y, rw, rh) in rects {
+            for yy in y..y + rh {
+                for xx in x..x + rw {
+                    img.px[yy * w + xx] = 0xFF00_0000;
+                }
+            }
+        }
+        img
+    }
+
+    #[test]
+    fn bloecke_finden() {
+        // Zwei Teile mit 3 px Abstand gehören zusammen, ein dritter weit weg nicht
+        let img = seite(100, 50, &[(10, 10, 10, 10), (23, 10, 5, 5), (70, 30, 10, 10)]);
+        let b = find_blocks(&img, 4);
+        assert_eq!(b, vec![(10, 10, 28, 20), (70, 30, 80, 40)]);
+        assert!(find_blocks(&seite(20, 20, &[]), 4).is_empty());
+    }
+
+    #[test]
+    fn internetmarken_erkennen() {
+        // A4 bei 2 px/mm: 3 Marken (Matrixcode 12 mm + Text 25 × 12 mm, 3 mm Abstand)
+        let marke = |x: usize, y: usize| [(x, y, 24, 24), (x + 30, y - 10, 50, 24)];
+        let mut rects = Vec::new();
+        for (x, y) in [(40, 60), (200, 60), (40, 200)] {
+            rects.extend(marke(x, y));
+        }
+        let img = seite(420, 594, &rects);
+        let s = detect_stamps(&img, 2.0, true);
+        assert_eq!(s.len(), 3);
+        // Lesereihenfolge: oben links, oben rechts, unten links
+        assert!(s[0][0] < s[1][0] && s[0][1] < s[2][1]);
+        // Rand von 2 mm (4 px) um Code und Text
+        assert!((s[0][0] - 36.0 / 420.0).abs() < 1e-9 && (s[0][3] - 88.0 / 594.0).abs() < 1e-9);
+        // Abgesplitterte Textzeile neben einer Marke gehört dazu, Staub weit weg nicht
+        let mut mit_teil = rects.clone();
+        mit_teil.push((112, 220, 16, 8));
+        mit_teil.push((400, 580, 2, 2));
+        let s2 = detect_stamps(&seite(420, 594, &mit_teil), 2.0, true);
+        assert_eq!(s2.len(), 3);
+        assert!((s2[2][2] - 132.0 / 420.0).abs() < 1e-9);
+        // Eine einzelne Marke nur mit „Deutsche Post“ im Text
+        let eine = seite(420, 594, &marke(40, 60));
+        assert_eq!(detect_stamps(&eine, 2.0, true).len(), 1);
+        assert!(detect_stamps(&eine, 2.0, false).is_empty());
+        // Paketschein (großer Rahmen) daneben: keine Briefmarken-Seite
+        rects.push((20, 300, 200, 280));
+        assert!(detect_stamps(&seite(420, 594, &rects), 2.0, true).is_empty());
+        let papers: Vec<String> = ["2166659 DHL Labels", "99012 Large Address"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(guess_stamp_paper(&papers).as_deref(), Some("99012 Large Address"));
     }
 
     #[test]

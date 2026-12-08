@@ -47,6 +47,7 @@ const IDC_STATUS: i32 = 122;
 const IDC_LABEL_ON: i32 = 123;
 const IDC_LABEL_PRN: i32 = 124;
 const IDC_LABEL_PAPER: i32 = 125;
+const IDC_STAMP_PAPER: i32 = 126;
 const IDC_LABEL: i32 = 0xFFFF;
 
 // Stile und Meldungen der Standard-Steuerelemente
@@ -153,28 +154,38 @@ impl Settings {
         p.label_printer = if sel < 0 { String::new() } else { self.label_printers.get(sel as usize).cloned().unwrap_or_default() };
         let sel = send(h, IDC_LABEL_PAPER, CB_GETCURSEL, 0, 0);
         p.label_paper = if sel <= 0 { String::new() } else { self.label_papers.get(sel as usize - 1).cloned().unwrap_or_default() };
+        let sel = send(h, IDC_STAMP_PAPER, CB_GETCURSEL, 0, 0);
+        p.stamp_paper = if sel <= 0 { String::new() } else { self.label_papers.get(sel as usize - 1).cloned().unwrap_or_default() };
     }
 
-    /// Papierformate des Etikettendruckers eintragen und `wanted` auswählen.
-    fn fill_papers(&mut self, printer: &str, wanted: &str) {
+    /// Papierformate des Etikettendruckers eintragen und `wanted` (Paketschein) bzw.
+    /// `wanted_stamp` (Internetmarken) auswählen.
+    fn fill_papers(&mut self, printer: &str, wanted: &str, wanted_stamp: &str) {
         let h = self.hwnd;
         let mut papers: Vec<String> = if printer.is_empty() {
             Vec::new()
         } else {
             spooler::papers(printer).into_iter().map(|(_, n)| n).collect()
         };
-        if !wanted.is_empty() && !papers.iter().any(|p| p == wanted) {
-            papers.push(wanted.to_string());
+        for w in [wanted, wanted_stamp] {
+            if !w.is_empty() && !papers.iter().any(|p| p == w) {
+                papers.push(w.to_string());
+            }
         }
-        send(h, IDC_LABEL_PAPER, CB_RESETCONTENT, 0, 0);
-        let first = wide("Standardformat des Druckers");
-        send(h, IDC_LABEL_PAPER, CB_ADDSTRING, 0, first.as_ptr() as LPARAM);
-        for p in &papers {
-            let w = wide(p);
-            send(h, IDC_LABEL_PAPER, CB_ADDSTRING, 0, w.as_ptr() as LPARAM);
+        for (id, first, want) in [
+            (IDC_LABEL_PAPER, "Standardformat des Druckers", wanted),
+            (IDC_STAMP_PAPER, "wie Paketschein", wanted_stamp),
+        ] {
+            send(h, id, CB_RESETCONTENT, 0, 0);
+            let first = wide(first);
+            send(h, id, CB_ADDSTRING, 0, first.as_ptr() as LPARAM);
+            for p in &papers {
+                let w = wide(p);
+                send(h, id, CB_ADDSTRING, 0, w.as_ptr() as LPARAM);
+            }
+            let sel = papers.iter().position(|p| p == want).map_or(0, |i| i + 1);
+            send(h, id, CB_SETCURSEL, sel, 0);
         }
-        let sel = papers.iter().position(|p| p == wanted).map_or(0, |i| i + 1);
-        send(h, IDC_LABEL_PAPER, CB_SETCURSEL, sel, 0);
         self.label_papers = papers;
     }
 
@@ -184,13 +195,15 @@ impl Settings {
         let printer = if sel < 0 { String::new() } else { self.label_printers.get(sel as usize).cloned().unwrap_or_default() };
         let names: Vec<String> = spooler::papers(&printer).into_iter().map(|(_, n)| n).collect();
         let guess = logic::guess_label_paper(&names).unwrap_or_default();
-        self.fill_papers(&printer, &guess);
+        let stamp = logic::guess_stamp_paper(&names).unwrap_or_default();
+        self.fill_papers(&printer, &guess, &stamp);
     }
 
     fn update_label_controls(&self) {
         let on = checked(self.hwnd, IDC_LABEL_ON);
         enable(self.hwnd, IDC_LABEL_PRN, on);
         enable(self.hwnd, IDC_LABEL_PAPER, on);
+        enable(self.hwnd, IDC_STAMP_PAPER, on);
     }
 
     /// Felder mit dem gewählten Drucker füllen.
@@ -243,7 +256,7 @@ impl Settings {
         let label_sel = label_printers.iter().position(|t| *t == p.label_printer);
         send(h, IDC_LABEL_PRN, CB_SETCURSEL, label_sel.map_or(usize::MAX, |i| i), 0);
         self.label_printers = label_printers;
-        self.fill_papers(if label_sel.is_some() { &p.label_printer } else { "" }, &p.label_paper);
+        self.fill_papers(if label_sel.is_some() { &p.label_printer } else { "" }, &p.label_paper, &p.stamp_paper);
         self.update_label_controls();
         self.targets = targets;
     }
@@ -309,6 +322,7 @@ impl Settings {
                 .unwrap_or_default();
             let papers: Vec<String> = spooler::papers(&p.label_printer).into_iter().map(|(_, n)| n).collect();
             p.label_paper = logic::guess_label_paper(&papers).unwrap_or_default();
+            p.stamp_paper = logic::guess_stamp_paper(&papers).unwrap_or_default();
         }
         self.working.push(p);
         self.current = self.working.len() - 1;
@@ -500,7 +514,7 @@ fn on_command(hwnd: HWND, id: i32, code: u32) {
                 let label = ui::ask(
                     "Soll der neue Drucker Versandetiketten drucken?\n\n\
                      Ja: z. B. für DHL – nach dem Speichern wählen Sie auf der PDF den Etikettbereich, \
-                     und nur dieser wird auf einem Etikettendrucker (z. B. DYMO) gedruckt.\n\n\
+                     und nur dieser wird auf einem Etikettendrucker (z. B. DYMO) gedruckt. Internetmarken der Post werden erkannt und einzeln auf Etiketten gedruckt.\n\n\
                      Nein: normaler PDF-Drucker.",
                     "Drucker hinzufügen",
                 );
@@ -606,7 +620,7 @@ pub fn open(cfg: Arc<Mutex<Config>>, on_saved: Option<Hook>, standalone: bool) {
         let font = CreateFontIndirectW(&ncm.lfMessageFont);
 
         let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-        let mut rect = RECT { left: 0, top: 0, right: sc(660), bottom: sc(480) };
+        let mut rect = RECT { left: 0, top: 0, right: sc(660), bottom: sc(512) };
         AdjustWindowRectEx(&mut rect, style, 0, 0);
         let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
         let x = ((GetSystemMetrics(SM_CXSCREEN) - w) / 2).max(0);
@@ -639,9 +653,9 @@ pub fn open(cfg: Arc<Mutex<Config>>, on_saved: Option<Hook>, standalone: bool) {
 
         // Links: Druckerliste
         ctl("STATIC", "PDF-Drucker (höchstens 5):", 0, 0, (12, 12, 190, 18), IDC_LABEL);
-        ctl("LISTBOX", "", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, WS_EX_CLIENTEDGE, (12, 32, 190, 394), IDC_LIST);
-        ctl("BUTTON", "Hinzufügen", WS_TABSTOP, 0, (12, 434, 93, 28), IDC_ADD);
-        ctl("BUTTON", "Entfernen", WS_TABSTOP, 0, (109, 434, 93, 28), IDC_REMOVE);
+        ctl("LISTBOX", "", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, WS_EX_CLIENTEDGE, (12, 32, 190, 426), IDC_LIST);
+        ctl("BUTTON", "Hinzufügen", WS_TABSTOP, 0, (12, 466, 93, 28), IDC_ADD);
+        ctl("BUTTON", "Entfernen", WS_TABSTOP, 0, (109, 466, 93, 28), IDC_REMOVE);
 
         // Rechts: Einstellungen des gewählten Druckers
         let x = 220;
@@ -660,11 +674,13 @@ pub fn open(cfg: Arc<Mutex<Config>>, on_saved: Option<Hook>, standalone: bool) {
         ctl("BUTTON", "Versandetikett (z. B. DHL): Etikettbereich wählen und drucken auf:", WS_TABSTOP | BS_AUTOCHECKBOX, 0, (x, 340, 428, 22), IDC_LABEL_ON);
         ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, (x + 20, 366, 230, 240), IDC_LABEL_PRN);
         ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, (x + 256, 366, 172, 240), IDC_LABEL_PAPER);
+        ctl("STATIC", "Internetmarken (einzeln) auf Format:", 0, 0, (x + 20, 401, 232, 18), IDC_LABEL);
+        ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, (x + 256, 398, 172, 240), IDC_STAMP_PAPER);
 
         // Unten
-        ctl("STATIC", "", 0, 0, (x, 402, 428, 20), IDC_STATUS);
-        ctl("BUTTON", "Speichern", WS_TABSTOP | BS_DEFPUSHBUTTON, 0, (x + 254, 434, 84, 28), IDC_SAVE);
-        ctl("BUTTON", "Schließen", WS_TABSTOP, 0, (x + 344, 434, 84, 28), IDC_CLOSE);
+        ctl("STATIC", "", 0, 0, (x, 434, 428, 20), IDC_STATUS);
+        ctl("BUTTON", "Speichern", WS_TABSTOP | BS_DEFPUSHBUTTON, 0, (x + 254, 466, 84, 28), IDC_SAVE);
+        ctl("BUTTON", "Schließen", WS_TABSTOP, 0, (x + 344, 466, 84, 28), IDC_CLOSE);
 
         let working = cfg.lock().map(|c| c.printers.clone()).unwrap_or_default();
         SETTINGS.with(|s| {

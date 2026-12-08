@@ -84,6 +84,8 @@ pub struct PrinterConfig {
     pub label_printer: String,
     /// Papierformat des Etikettendruckers, Name wie im Treiber ("" = dessen Standardformat)
     pub label_paper: String,
+    /// Papierformat für erkannte Internetmarken ("" = wie `label_paper`)
+    pub stamp_paper: String,
 }
 
 impl PrinterConfig {
@@ -102,6 +104,7 @@ impl PrinterConfig {
             label: false,
             label_printer: String::new(),
             label_paper: String::new(),
+            stamp_paper: String::new(),
         }
     }
 

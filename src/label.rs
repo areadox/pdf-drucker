@@ -1,6 +1,9 @@
 //! Versandetikett: auf einer PDF-Seite den Etikettbereich wählen und nur diesen auf einen
 //! Etikettendrucker drucken (z. B. DHL-Etikett auf DYMO 2166659, 102 × 210 mm).
 //!
+//! Internetmarken der Deutschen Post werden erkannt: Jede Marke auf der Seite kommt in
+//! Originalgröße auf ein eigenes Etikett.
+//!
 //! Läuft als eigener Prozess (`PDF-Ablage.exe etikett DATEI --drucker-id N`), den die Tray-App
 //! nach dem Speichern startet. Der gewählte Bereich wird je Drucker gemerkt, weil Versandlabels
 //! eines Anbieters immer gleich aufgebaut sind.
@@ -21,7 +24,8 @@ use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, REC
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontIndirectW, CreatePen, CreateSolidBrush,
     DeleteDC, DeleteObject, EndPaint, FillRect, GetStockObject, GetSysColorBrush, InvalidateRect, PtInRect,
-    Rectangle, ScreenToClient, SelectObject, COLOR_BTNFACE, HDC, HFONT, NULL_BRUSH, PAINTSTRUCT, PS_SOLID, SRCCOPY,
+    Rectangle, ScreenToClient, SelectObject, COLOR_BTNFACE, HDC, HFONT, NULL_BRUSH, PAINTSTRUCT, PS_DOT, PS_SOLID,
+    SRCCOPY,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{GetDpiForSystem, SystemParametersInfoForDpi};
@@ -30,10 +34,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     AdjustWindowRectEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect,
     GetCursorPos, GetDlgItem, GetMessageW, GetSystemMetrics, IsDialogMessageW, LoadCursorW, LoadImageW,
     PostQuitMessage, RegisterClassW, SendMessageW, SetCursor, SetForegroundWindow, SetWindowTextW, ShowWindow,
-    TranslateMessage, HMENU, HTCLIENT, IDC_ARROW, IDC_CROSS, IMAGE_ICON, LR_DEFAULTCOLOR, MSG, NONCLIENTMETRICSW,
-    SM_CXSCREEN, SM_CYSCREEN, SPI_GETNONCLIENTMETRICS, SW_SHOW, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_ERASEBKGND,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_SETCURSOR, WM_SETFONT, WNDCLASSW, WS_CAPTION, WS_CHILD,
-    WS_CLIPCHILDREN, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    TranslateMessage, HMENU, HTCLIENT, IDC_ARROW, IDC_CROSS, IDC_HAND, IMAGE_ICON, LR_DEFAULTCOLOR, MSG,
+    NONCLIENTMETRICSW, SM_CXSCREEN, SM_CYSCREEN, SPI_GETNONCLIENTMETRICS, SW_HIDE, SW_SHOW, WM_CLOSE, WM_COMMAND,
+    WM_DESTROY, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_SETCURSOR, WM_SETFONT,
+    WNDCLASSW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP,
+    WS_VISIBLE, WS_VSCROLL,
 };
 
 const CLASS: &str = "PDFAblageLabelWnd";
@@ -48,6 +53,8 @@ const IDC_ROTATION: i32 = 204;
 const IDC_SHARPEN: i32 = 205;
 const IDC_STATUS: i32 = 206;
 const IDC_INFO: i32 = 207;
+const IDC_HINT: i32 = 208;
+const IDC_MODE: i32 = 209;
 const IDC_LABEL: i32 = 0xFFFF;
 
 const BS_DEFPUSHBUTTON: u32 = 0x0001;
@@ -67,6 +74,10 @@ const ROTATIONS: [&str; 5] = ["Automatisch", "0°", "90°", "180°", "270°"];
 const THRESHOLD: u32 = 170;
 /// Höchste Auflösung beim Etikettendruck (Pixel je Punkt, 600 dpi)
 const MAX_PRINT_SCALE: f64 = 600.0 / 72.0;
+/// Auflösung für die Markenerkennung (Pixel je mm)
+const DETECT_PX_PER_MM: f64 = 4.0;
+/// Höchstens so viele Seiten nach Internetmarken durchsuchen
+const DETECT_MAX_PAGES: usize = 20;
 
 // Fensteraufbau in logischen Pixeln (96 dpi)
 const CLIENT_W: i32 = 1100;
@@ -121,6 +132,31 @@ fn rotation_index(r: Option<u16>) -> usize {
     }
 }
 
+/// Eine erkannte Internetmarke.
+#[derive(Clone, Debug, PartialEq)]
+struct Stamp {
+    page: usize,
+    /// Anteile der Seite (x0, y0, x1, y1)
+    area: [f64; 4],
+    /// Wird gedruckt
+    on: bool,
+}
+
+/// Sucht auf den ersten Seiten nach Internetmarken.
+fn detect_all(pdf: &PdfPrinter, path: &std::path::Path, pages: usize) -> Vec<Stamp> {
+    let scale = (DETECT_PX_PER_MM * 25.4 / 72.0) as f32;
+    let mut out = Vec::new();
+    for page in 0..pages.min(DETECT_MAX_PAGES) {
+        let Ok(img) = pdf.render_page(path, page, scale) else { continue };
+        let text = pdf.page_text(path, page);
+        let post = text.contains("deutsche post") || text.contains("internetmarke");
+        for area in logic::detect_stamps(&img, DETECT_PX_PER_MM, post) {
+            out.push(Stamp { page, area, on: true });
+        }
+    }
+    out
+}
+
 struct Label {
     hwnd: HWND,
     font: HFONT,
@@ -130,8 +166,11 @@ struct Label {
     doc_name: String,
     key: String,
     pdf: PdfPrinter,
+    /// Etikettendrucker für Paketscheine (Bereich wählen) und für Internetmarken
     printer: LabelPrinter,
-    printer_name: String,
+    printer_info: String,
+    stamp_printer: Option<LabelPrinter>,
+    stamp_info: String,
     page: usize,
     pages: usize,
     /// Aktuelle Seite in Bildschirmgröße und deren Pixel je Punkt
@@ -141,6 +180,9 @@ struct Label {
     page_rect: RECT,
     preview_img: Image,
     mem: Memory,
+    /// Erkannte Internetmarken und ob sie gerade benutzt werden (statt Bereich wählen)
+    stamps: Vec<Stamp>,
+    stamp_mode: bool,
     /// Startpunkt beim Ziehen (Anteile der Seite) und Auswahl vor dem Ziehen
     drag: Option<((f64, f64), Option<[f64; 4]>)>,
 }
@@ -180,6 +222,14 @@ impl Label {
         RECT { left: sc(d, r.0), top: sc(d, r.1), right: sc(d, r.0 + r.2), bottom: sc(d, r.1 + r.3) }
     }
 
+    /// Drucker für die aktuelle Betriebsart.
+    fn active_printer(&self) -> &LabelPrinter {
+        match (&self.stamp_printer, self.stamp_mode) {
+            (Some(p), true) => p,
+            _ => &self.printer,
+        }
+    }
+
     /// Seite `self.page` passend für die Anzeige darstellen.
     fn load_page(&mut self) -> Result<()> {
         let view = self.rect(VIEW);
@@ -199,24 +249,56 @@ impl Label {
         Ok(())
     }
 
-    /// Drehung für das Etikett (gewählt oder automatisch).
-    fn rotation(&self) -> u16 {
-        match (self.mem.rotation, self.mem.area) {
-            (Some(r), _) => r,
-            (None, Some(a)) => logic::auto_rotation(
-                (a[2] - a[0]).abs() * self.view_img.w as f64,
-                (a[3] - a[1]).abs() * self.view_img.h as f64,
-                self.printer.width as f64,
-                self.printer.height as f64,
-            ),
-            (None, None) => 0,
+    /// Texte und Knöpfe passend zur Betriebsart.
+    fn update_mode(&mut self) {
+        let h = self.hwnd;
+        let selected = self.stamps.iter().filter(|s| s.on).count();
+        if self.stamp_mode {
+            set_text(
+                h,
+                IDC_HINT,
+                &format!(
+                    "{} Internetmarke(n) erkannt – jede kommt auf ein eigenes Etikett. Klick auf eine Marke: aus/an.",
+                    self.stamps.len()
+                ),
+            );
+            set_text(h, IDOK, &format!("{selected} Internetmarke(n) drucken"));
+            set_text(h, IDC_MODE, "Stattdessen Bereich selbst wählen");
+            set_text(h, IDC_INFO, &self.stamp_info);
+        } else {
+            set_text(h, IDC_HINT, "Mit der Maus einen Rahmen um das Versandetikett ziehen. Der Bereich wird gemerkt.");
+            set_text(h, IDOK, "Etikett drucken");
+            set_text(h, IDC_MODE, "Erkannte Internetmarken drucken");
+            set_text(h, IDC_INFO, &self.printer_info);
         }
+        self.update_preview();
+    }
+
+    /// Drehung für ein Bild der Größe `w` × `h` (gewählt oder automatisch passend zum Etikett).
+    fn rotation_for(&self, w: f64, h: f64) -> u16 {
+        let p = self.active_printer();
+        self.mem.rotation.unwrap_or_else(|| logic::auto_rotation(w, h, p.width as f64, p.height as f64))
+    }
+
+    /// Größe eines Bereichs der aktuellen Seite in Punkten.
+    fn area_points(&self, a: [f64; 4]) -> (f64, f64) {
+        (
+            (a[2] - a[0]).abs() * self.view_img.w as f64 / self.view_scale,
+            (a[3] - a[1]).abs() * self.view_img.h as f64 / self.view_scale,
+        )
+    }
+
+    /// Die Marke, die in der Vorschau gezeigt wird: erste gewählte auf dieser Seite.
+    fn preview_stamp(&self) -> Option<&Stamp> {
+        self.stamps.iter().find(|s| s.on && s.page == self.page)
     }
 
     fn update_preview(&mut self) {
-        self.preview_img = match self.mem.area {
+        let area = if self.stamp_mode { self.preview_stamp().map(|s| s.area) } else { self.mem.area };
+        self.preview_img = match area {
             Some(area) => {
-                let mut img = self.view_img.crop(area).rotate(self.rotation());
+                let (w, h) = self.area_points(area);
+                let mut img = self.view_img.crop(area).rotate(self.rotation_for(w, h));
                 if self.mem.sharpen {
                     img.sharpen(THRESHOLD);
                 }
@@ -246,6 +328,20 @@ impl Label {
         }
     }
 
+    /// Klick im Markenmodus: Marke unter der Maus an- oder abwählen.
+    fn toggle_stamp(&mut self, x: i32, y: i32) {
+        let (fx, fy) = self.to_page(x, y);
+        let page = self.page;
+        if let Some(s) = self
+            .stamps
+            .iter_mut()
+            .find(|s| s.page == page && fx >= s.area[0] && fx <= s.area[2] && fy >= s.area[1] && fy <= s.area[3])
+        {
+            s.on = !s.on;
+            self.update_mode();
+        }
+    }
+
     unsafe fn paint(&self, hdc: HDC) {
         let mut client: RECT = std::mem::zeroed();
         GetClientRect(self.hwnd, &mut client);
@@ -261,32 +357,55 @@ impl Label {
         let r = self.page_rect;
         pdf::draw_image(mem, &self.view_img, r.left, r.top, r.right - r.left, r.bottom - r.top);
 
-        // Auswahl
-        let pen = CreatePen(PS_SOLID, sc(self.dpi, 3), rgb(220, 0, 0));
-        let old_pen = SelectObject(mem, pen as _);
+        // Auswahl bzw. erkannte Marken
+        let red = CreatePen(PS_SOLID, sc(self.dpi, 3), rgb(220, 0, 0));
+        let green = CreatePen(PS_SOLID, sc(self.dpi, 3), rgb(0, 160, 60));
+        let off = CreatePen(PS_DOT, 1, rgb(120, 120, 120));
+        let thin = CreatePen(PS_SOLID, 1, rgb(120, 120, 120));
+        let old_pen = SelectObject(mem, red as _);
         let old_brush = SelectObject(mem, GetStockObject(NULL_BRUSH));
-        if let Some(a) = self.mem.area {
+        if self.stamp_mode {
+            for s in self.stamps.iter().filter(|s| s.page == self.page) {
+                SelectObject(mem, if s.on { green } else { off } as _);
+                let a = self.area_on_screen(s.area);
+                Rectangle(mem, a.left, a.top, a.right, a.bottom);
+            }
+        } else if let Some(a) = self.mem.area {
             let s = self.area_on_screen(a);
             Rectangle(mem, s.left, s.top, s.right, s.bottom);
         }
 
         // Vorschau im Seitenverhältnis des Etiketts
+        let printer = self.active_printer();
         let pv = self.rect(PREVIEW);
         let (x, y, w, h) = logic::fit_in(
             pv.right - pv.left,
             pv.bottom - pv.top,
-            self.printer.width.max(1) as usize,
-            self.printer.height.max(1) as usize,
+            printer.width.max(1) as usize,
+            printer.height.max(1) as usize,
         );
         let label = RECT { left: pv.left + x, top: pv.top + y, right: pv.left + x + w, bottom: pv.top + y + h };
         let white = CreateSolidBrush(rgb(255, 255, 255));
         FillRect(mem, &label, white);
         DeleteObject(white as _);
         if self.preview_img.w > 0 {
-            let (ix, iy, iw, ih) = logic::fit_in(w, h, self.preview_img.w, self.preview_img.h);
+            let (ix, iy, iw, ih) = if self.stamp_mode {
+                // Internetmarken in Originalgröße: Größe auf dem Etikett maßstäblich zeigen
+                let px_per_dev = w as f64 / printer.width.max(1) as f64;
+                let pts_per_px = 1.0 / self.view_scale;
+                let mw = self.preview_img.w as f64 * pts_per_px * printer.dpi_x as f64 / 72.0 * px_per_dev;
+                let mh = self.preview_img.h as f64 * pts_per_px * printer.dpi_y as f64 / 72.0 * px_per_dev;
+                if mw <= w as f64 && mh <= h as f64 {
+                    let (mw, mh) = (mw.round() as i32, mh.round() as i32);
+                    ((w - mw) / 2, (h - mh) / 2, mw, mh)
+                } else {
+                    logic::fit_in(w, h, self.preview_img.w, self.preview_img.h)
+                }
+            } else {
+                logic::fit_in(w, h, self.preview_img.w, self.preview_img.h)
+            };
             pdf::draw_image(mem, &self.preview_img, label.left + ix, label.top + iy, iw, ih);
         }
-        let thin = CreatePen(PS_SOLID, 1, rgb(120, 120, 120));
         SelectObject(mem, thin as _);
         Rectangle(mem, label.left - 1, label.top - 1, label.right + 1, label.bottom + 1);
 
@@ -294,19 +413,18 @@ impl Label {
         SelectObject(mem, old_pen);
         SelectObject(mem, old_brush);
         SelectObject(mem, old_bmp);
-        DeleteObject(pen as _);
-        DeleteObject(thin as _);
+        for pen in [red, green, off, thin] {
+            DeleteObject(pen as _);
+        }
         DeleteObject(bmp as _);
         DeleteDC(mem);
     }
 
     /// Nur den gewählten Bereich in Druckerauflösung darstellen und drucken.
-    fn print(&self) -> Result<()> {
+    fn print_area(&self) -> Result<()> {
         let area = self.mem.area.context("Bitte zuerst mit der Maus einen Rahmen um das Etikett ziehen.")?;
-        let rot = self.rotation();
-        // Größe des Ausschnitts in Punkten, gedreht wie auf dem Etikett
-        let cw = (area[2] - area[0]).abs() * self.view_img.w as f64 / self.view_scale;
-        let ch = (area[3] - area[1]).abs() * self.view_img.h as f64 / self.view_scale;
+        let (cw, ch) = self.area_points(area);
+        let rot = self.rotation_for(cw, ch);
         let (cw, ch) = if rot % 180 == 90 { (ch, cw) } else { (cw, ch) };
         let scale = (self.printer.width as f64 / cw.max(1.0))
             .min(self.printer.height as f64 / ch.max(1.0))
@@ -317,8 +435,37 @@ impl Label {
             img.sharpen(THRESHOLD);
         }
         self.printer.print(&img, &format!("{} (Etikett)", self.doc_name))?;
-        log_info!("Etikett gedruckt: {} -> {}", self.path.display(), self.printer_name);
+        log_info!("Etikett gedruckt: {} -> {}", self.path.display(), self.printer_info.replace('\n', ", "));
         Ok(())
+    }
+
+    /// Alle gewählten Internetmarken in Originalgröße, jede auf ein eigenes Etikett.
+    fn print_stamps(&self) -> Result<usize> {
+        let printer = self.active_printer();
+        let wanted: Vec<&Stamp> = self.stamps.iter().filter(|s| s.on).collect();
+        if wanted.is_empty() {
+            bail!("Es ist keine Internetmarke gewählt. Klick auf eine Marke wählt sie an.");
+        }
+        let native = printer.dpi_x.max(printer.dpi_y) as f64 / 72.0;
+        let scale = native.min(MAX_PRINT_SCALE);
+        let mut imgs = Vec::new();
+        let mut pages: Vec<usize> = wanted.iter().map(|s| s.page).collect();
+        pages.dedup();
+        for page in pages {
+            let rendered = self.pdf.render_page(&self.path, page, scale as f32)?;
+            for s in wanted.iter().filter(|s| s.page == page) {
+                let img = rendered.crop(s.area);
+                let rot = self.rotation_for(img.w as f64, img.h as f64);
+                let mut img = img.rotate(rot);
+                if self.mem.sharpen {
+                    img.sharpen(THRESHOLD);
+                }
+                imgs.push(img);
+            }
+        }
+        printer.print_pages(&imgs, scale == native, &format!("{} (Internetmarken)", self.doc_name))?;
+        log_info!("{} Internetmarke(n) gedruckt: {} -> {}", imgs.len(), self.path.display(), self.stamp_info.replace('\n', ", "));
+        Ok(imgs.len())
     }
 }
 
@@ -350,10 +497,16 @@ fn on_command(hwnd: HWND, id: i32, code: u32) {
                 st.update_preview();
             });
         }
+        (IDC_MODE, BN_CLICKED) => {
+            with(|st| {
+                st.stamp_mode = !st.stamp_mode && !st.stamps.is_empty();
+                st.update_mode();
+            });
+        }
         (IDOK, _) => {
             set_text(hwnd, IDC_STATUS, "Wird gedruckt …");
             let result = with(|st| {
-                let r = st.print();
+                let r = if st.stamp_mode { st.print_stamps().map(|_| ()) } else { st.print_area() };
                 if r.is_ok() {
                     save_memory(&st.key, &st.mem);
                 }
@@ -365,7 +518,7 @@ fn on_command(hwnd: HWND, id: i32, code: u32) {
                 },
                 Some(Err(e)) => {
                     set_text(hwnd, IDC_STATUS, "");
-                    ui::message(&format!("Das Etikett wurde nicht gedruckt:\n{e:#}"), true);
+                    ui::message(&format!("Es wurde nichts gedruckt:\n{e:#}"), true);
                 }
                 None => {}
             }
@@ -399,17 +552,26 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             let mut pt = POINT { x: 0, y: 0 };
             GetCursorPos(&mut pt);
             ScreenToClient(hwnd, &mut pt);
-            if with(|st| PtInRect(&st.page_rect, pt) != 0).unwrap_or(false) {
-                SetCursor(LoadCursorW(null_mut(), IDC_CROSS));
-                1
-            } else {
-                DefWindowProcW(hwnd, msg, wp, lp)
+            let cursor = with(|st| {
+                (PtInRect(&st.page_rect, pt) != 0).then_some(if st.stamp_mode { IDC_HAND } else { IDC_CROSS })
+            })
+            .flatten();
+            match cursor {
+                Some(c) => {
+                    SetCursor(LoadCursorW(null_mut(), c));
+                    1
+                }
+                None => DefWindowProcW(hwnd, msg, wp, lp),
             }
         }
         WM_LBUTTONDOWN => {
             let (x, y) = mouse_pos(lp);
             let started = with(|st| {
                 if PtInRect(&st.page_rect, POINT { x, y }) == 0 {
+                    return false;
+                }
+                if st.stamp_mode {
+                    st.toggle_stamp(x, y);
                     return false;
                 }
                 st.drag = Some((st.to_page(x, y), st.mem.area));
@@ -486,6 +648,11 @@ fn find_printer(id: Option<u8>) -> Result<PrinterConfig> {
     Ok(p)
 }
 
+fn printer_info(printer: &str, paper: &str) -> String {
+    let format = if paper.trim().is_empty() { "Standardformat" } else { paper };
+    format!("{printer}\n{format}")
+}
+
 /// Befehl `etikett DATEI [--drucker-id N]`: Fenster zur Bereichsauswahl öffnen.
 pub fn run(file: &str, printer_id: Option<u8>) -> Result<i32> {
     let path = PathBuf::from(file);
@@ -496,26 +663,49 @@ pub fn run(file: &str, printer_id: Option<u8>) -> Result<i32> {
     let pdf = PdfPrinter::new()?;
     let printer = LabelPrinter::open(&p.label_printer, &p.label_paper)
         .with_context(|| format!("Etikettendrucker „{}“", p.label_printer))?;
+
+    // Internetmarken erkennen; dann gleich den Drucker mit dem Briefmarken-Format öffnen
+    let ((_, _), pages) = pdf.page_size(&path, 0)?;
+    let stamps = detect_all(&pdf, &path, pages);
+    let stamp_paper = if p.stamp_paper.trim().is_empty() { p.label_paper.clone() } else { p.stamp_paper.clone() };
+    let stamp_printer = if stamps.is_empty() {
+        None
+    } else {
+        log_info!("{} Internetmarke(n) erkannt in {}", stamps.len(), path.display());
+        Some(
+            LabelPrinter::open(&p.label_printer, &stamp_paper)
+                .with_context(|| format!("Etikettendrucker „{}“", p.label_printer))?,
+        )
+    };
+    let first_stamp_page = stamps.first().map_or(0, |s| s.page);
+
     let doc_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    open_window(Label {
-        hwnd: null_mut(),
-        font: null_mut(),
-        dpi: 1.0,
-        doc_name,
-        key: p.id.to_string(),
-        mem: load_memory(&p.id.to_string()),
-        pdf,
-        printer,
-        printer_name: p.label_printer.clone(),
-        page: 0,
-        pages: 1,
-        view_img: Image::default(),
-        view_scale: 1.0,
-        page_rect: RECT { left: 0, top: 0, right: 0, bottom: 0 },
-        preview_img: Image::default(),
-        drag: None,
-        path,
-    }, &p)?;
+    open_window(
+        Label {
+            hwnd: null_mut(),
+            font: null_mut(),
+            dpi: 1.0,
+            doc_name,
+            key: p.id.to_string(),
+            mem: load_memory(&p.id.to_string()),
+            pdf,
+            printer,
+            printer_info: printer_info(&p.label_printer, &p.label_paper),
+            stamp_printer,
+            stamp_info: printer_info(&p.label_printer, &stamp_paper),
+            page: first_stamp_page,
+            pages,
+            view_img: Image::default(),
+            view_scale: 1.0,
+            page_rect: RECT { left: 0, top: 0, right: 0, bottom: 0 },
+            preview_img: Image::default(),
+            stamp_mode: !stamps.is_empty(),
+            stamps,
+            drag: None,
+            path,
+        },
+        &p,
+    )?;
 
     unsafe {
         let mut msg: MSG = std::mem::zeroed();
@@ -592,26 +782,23 @@ fn open_window(mut st: Label, p: &PrinterConfig) -> Result<()> {
             c
         };
 
-        ctl(
-            "STATIC",
-            "Mit der Maus einen Rahmen um das Versandetikett ziehen. Der Bereich wird gemerkt.",
-            0,
-            (12, 16, 600, 20),
-            IDC_LABEL,
-        );
+        ctl("STATIC", "", 0, (12, 16, 600, 20), IDC_HINT);
         ctl("BUTTON", "◀", WS_TABSTOP, (620, 10, 32, 28), IDC_PREV);
         ctl("STATIC", "", 0, (658, 16, 80, 20), IDC_PAGE);
         ctl("BUTTON", "▶", WS_TABSTOP, (744, 10, 32, 28), IDC_NEXT);
 
         ctl("STATIC", "Etikett-Vorschau", 0, (PANEL_X, 12, PANEL_W, 20), IDC_LABEL);
-        let format = if p.label_paper.trim().is_empty() { "Standardformat" } else { p.label_paper.as_str() };
-        ctl("STATIC", &format!("{}\n{format}", p.label_printer), 0, (PANEL_X, 466, PANEL_W, 40), IDC_INFO);
+        ctl("STATIC", "", 0, (PANEL_X, 466, PANEL_W, 40), IDC_INFO);
         ctl("STATIC", "Drehung:", 0, (PANEL_X, 518, 64, 20), IDC_LABEL);
         ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, (PANEL_X + 68, 514, 150, 200), IDC_ROTATION);
         ctl("BUTTON", "Schwarz/Weiß schärfen (Barcode)", WS_TABSTOP | BS_AUTOCHECKBOX, (PANEL_X, 548, PANEL_W, 22), IDC_SHARPEN);
-        ctl("BUTTON", "Etikett drucken", WS_TABSTOP | BS_DEFPUSHBUTTON, (PANEL_X, 588, PANEL_W, 42), IDOK);
-        ctl("BUTTON", "Schließen", WS_TABSTOP, (PANEL_X, 638, PANEL_W, 30), IDCANCEL);
-        ctl("STATIC", "", 0, (PANEL_X, 680, PANEL_W, 60), IDC_STATUS);
+        ctl("BUTTON", "", WS_TABSTOP | BS_DEFPUSHBUTTON, (PANEL_X, 588, PANEL_W, 42), IDOK);
+        ctl("BUTTON", "", WS_TABSTOP, (PANEL_X, 638, PANEL_W, 28), IDC_MODE);
+        ctl("BUTTON", "Schließen", WS_TABSTOP, (PANEL_X, 674, PANEL_W, 28), IDCANCEL);
+        ctl("STATIC", "", 0, (PANEL_X, 712, PANEL_W, 56), IDC_STATUS);
+        if st.stamps.is_empty() {
+            ShowWindow(item(hwnd, IDC_MODE), SW_HIDE);
+        }
 
         for r in ROTATIONS {
             let w = wide(r);
@@ -621,6 +808,7 @@ fn open_window(mut st: Label, p: &PrinterConfig) -> Result<()> {
         SendMessageW(item(hwnd, IDC_SHARPEN), BM_SETCHECK, st.mem.sharpen as usize, 0);
 
         let loaded = st.load_page();
+        st.update_mode();
         LABEL.with(|s| *s.borrow_mut() = Some(st));
         if let Err(e) = loaded {
             DestroyWindow(hwnd);
