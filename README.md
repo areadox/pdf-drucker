@@ -116,6 +116,7 @@ Versandportale wie DHL liefern das Etikett meist als A4-PDF mit Hinweisen und Ei
 - Ausgelegt für DYMO LabelWriter 5XL mit Etiketten 2166659 (102 × 210 mm, im Treiber „2166659 DHL Labels“). Andere Etikettendrucker gehen genauso, sofern ihr Treiber das Format anbietet.
 - Die PDF wird beim Öffnen des Fensters einmal eingelesen. Holt z. B. Paperless sie gleich aus seinem Eingangsordner ab, lässt sich das Etikett trotzdem drucken.
 - Lässt sich die PDF nicht darstellen (z. B. beschädigt), erscheint eine Fehlermeldung.
+- Der Etikettendrucker wird nur für den Druck selbst kurz geöffnet – nie mehrfach gleichzeitig (das brachte den DYMO-Treiber in eine Störung).
 - Das gewählte Format bekommt der Treiber als Nummer und als Name, damit er nicht beim Standardformat bleibt. Im Protokoll steht bei jedem Etikettdruck, welches Format verwendet wurde und wie groß die bedruckbare Fläche ist.
 - Gemerkte Bereiche: `C:\ProgramData\PDFDrucker\etikett.json`.
 

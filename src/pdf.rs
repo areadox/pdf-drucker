@@ -256,9 +256,14 @@ pub unsafe fn draw_image(dc: HDC, img: &Image, x: i32, y: i32, w: i32, h: i32) -
 }
 
 /// Drucker mit fest eingestelltem Papierformat, z. B. ein Etikettendrucker mit DHL-Etiketten.
+///
+/// Der Drucker wird nur für die Abfrage der Größe und für jeden Druck kurz geöffnet und gleich
+/// wieder geschlossen: Mehrere gleichzeitig offene Verbindungen zum selben Drucker (Paketschein-
+/// und Briefmarkenformat) brachten den DYMO-Treiber in eine Störung.
 pub struct LabelPrinter {
-    dc: Dc,
     name: String,
+    /// Druckereinstellungen mit dem gewählten Format (None = Standard des Druckers)
+    devmode: Option<Vec<u64>>,
     /// Bedruckbare Fläche in Gerätepixeln
     pub width: i32,
     pub height: i32,
@@ -274,12 +279,7 @@ impl LabelPrinter {
         if !paper.trim().is_empty() && devmode.is_none() {
             log_warn!("Papierformat „{paper}“ bei {printer} nicht gefunden, nutze das Standardformat.");
         }
-        let dm_ptr = devmode.as_ref().map_or(null(), |b| b.as_ptr() as *const DEVMODEW);
-        let hdc = unsafe { CreateDCW(wide("WINSPOOL").as_ptr(), wide(printer).as_ptr(), null(), dm_ptr) };
-        if hdc.is_null() {
-            bail!("Drucker '{printer}' ist nicht erreichbar.");
-        }
-        let dc = Dc(hdc);
+        let dc = create_dc(printer, devmode.as_deref())?;
         let caps = |i: u32| unsafe { GetDeviceCaps(dc.0, i as _) };
         let (width, height) = (caps(HORZRES), caps(VERTRES));
         if width <= 0 || height <= 0 {
@@ -293,7 +293,8 @@ impl LabelPrinter {
             mm(width, dpi_x),
             mm(height, dpi_y)
         );
-        Ok(Self { dc, name: printer.to_string(), width, height, dpi_x, dpi_y })
+        drop(dc);
+        Ok(Self { name: printer.to_string(), devmode, width, height, dpi_x, dpi_y })
     }
 
     /// Druckt `img` zentriert und so groß wie möglich auf eine Seite.
@@ -313,8 +314,9 @@ impl LabelPrinter {
             fwType: 0,
         };
         let printer = &self.name;
+        let dc = create_dc(printer, self.devmode.as_deref())?;
         unsafe {
-            if StartDocW(self.dc.0, &info) <= 0 {
+            if StartDocW(dc.0, &info) <= 0 {
                 bail!("Druckauftrag auf '{printer}' konnte nicht gestartet werden.");
             }
             for (i, img) in imgs.iter().enumerate() {
@@ -324,16 +326,26 @@ impl LabelPrinter {
                 } else {
                     logic::fit_in(self.width, self.height, img.w, img.h)
                 };
-                let ok = StartPage(self.dc.0) > 0 && draw_image(self.dc.0, img, x, y, w, h) && EndPage(self.dc.0) > 0;
+                let ok = StartPage(dc.0) > 0 && draw_image(dc.0, img, x, y, w, h) && EndPage(dc.0) > 0;
                 if !ok {
-                    AbortDoc(self.dc.0);
+                    AbortDoc(dc.0);
                     bail!("Etikett {} konnte nicht an '{printer}' übergeben werden.", i + 1);
                 }
             }
-            EndDoc(self.dc.0);
+            EndDoc(dc.0);
         }
         Ok(())
     }
+}
+
+/// Gerätekontext für `printer` mit den Einstellungen `devmode` (None = Standard des Druckers).
+fn create_dc(printer: &str, devmode: Option<&[u64]>) -> Result<Dc> {
+    let dm_ptr = devmode.map_or(null(), |b| b.as_ptr() as *const DEVMODEW);
+    let hdc = unsafe { CreateDCW(wide("WINSPOOL").as_ptr(), wide(printer).as_ptr(), null(), dm_ptr) };
+    if hdc.is_null() {
+        bail!("Drucker '{printer}' ist nicht erreichbar.");
+    }
+    Ok(Dc(hdc))
 }
 
 /// Druckereinstellungen (DEVMODE) mit dem Papierformat `paper` im Hochformat.
