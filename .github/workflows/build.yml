@@ -130,6 +130,10 @@ jobs:
           $drv = (Get-PrinterDriver | Where-Object { $_.Name -like '*Print*PDF*' } | Select-Object -First 1).Name
           Add-PrinterPort -Name $druckOut
           Add-Printer -Name 'Testdrucker' -DriverName $drv -PortName $druckOut
+          # Zweiter Drucker für mehrere Ausdrucke je PDF
+          $druckOut2 = "$tmp\testdruck2.pdf"
+          Add-PrinterPort -Name $druckOut2
+          Add-Printer -Name 'Testdrucker2' -DriverName $drv -PortName $druckOut2
 
           "== Selbsttest (pdfium) =="
           Run-App @('selftest')
@@ -145,6 +149,9 @@ jobs:
           if ($cfg.printers.Count -ne 1 -or $cfg.printers[0].target_dir -ne $ziel1 -or -not $cfg.printers[0].print_after_save) {
             throw "Alte Einstellungen nicht übernommen: $($cfg | ConvertTo-Json -Depth 5)"
           }
+          if ($cfg.printers[0].prints.Count -ne 1 -or $cfg.printers[0].prints[0].printer -ne 'Testdrucker') {
+            throw "Alter Ausdruck nicht in die Liste der Ausdrucke übernommen: $($cfg.printers[0] | ConvertTo-Json -Depth 5)"
+          }
           "Übernommen: $($cfg.printers[0].name) -> $($cfg.printers[0].target_dir)"
 
           "== Zweiten und dritten Drucker hinzufügen =="
@@ -154,7 +161,9 @@ jobs:
             # Drucker 2 speichert in drei Ordnern, Drucker 3 hat einen nicht erreichbaren zweiten Ordner
             $c.printers += [pscustomobject]@{ id = 2; name = 'PDF-Ablage Rechnungen'; target_dir = $ziel2;
               extra_dirs = @("$tmp\ziel2b", "$tmp\ziel2c");
-              filename_pattern = 'Rechnung_{titel}'; open_after_save = $false; print_after_save = $false; print_printer = '' }
+              filename_pattern = 'Rechnung_{titel}'; open_after_save = $false; print_after_save = $true; print_printer = '';
+              # Rechnung zweimal ausdrucken: Testdrucker (Fach automatisch) und Testdrucker2 (2 Exemplare)
+              prints = @(@{ printer = 'Testdrucker'; tray = ''; copies = 1 }, @{ printer = 'Testdrucker2'; tray = ''; copies = 2 }) }
             $c.printers += [pscustomobject]@{ id = 3; name = 'PDF-Ablage Belege'; target_dir = $ziel3;
               extra_dirs = @('Q:\gibt-es-nicht');
               filename_pattern = '{datum}_{titel}'; open_after_save = $false; print_after_save = $false; print_printer = '' }
@@ -193,6 +202,11 @@ jobs:
           "Nicht erreichbarer Speicherort von Drucker 3 wurde gemeldet, Belege trotzdem im Hauptordner: ok"
           Write-Output "::notice title=Mehrere Drucker::10 von 10 Dokumenten auf 3 Druckern im richtigen Ordner mit richtigem Namen"
           if (-not (Test-Path $druckOut)) { throw 'Automatischer Ausdruck ist nicht angekommen' }
+          for ($i = 0; $i -lt 40 -and -not (Test-Path $druckOut2); $i++) { Start-Sleep 1 }
+          if (-not (Test-Path $druckOut2)) { throw 'Zweiter Ausdruck (Testdrucker2) ist nicht angekommen' }
+          $zwei = @(Select-String -Path $log -Pattern 'Gedruckt .* auf Testdrucker2, 2×')
+          if ($zwei.Count -lt 3) { throw "Ausdrucke mit 2 Exemplaren auf Testdrucker2 fehlen im Protokoll ($($zwei.Count) von 3)" }
+          Write-Output "::notice title=Mehrere Ausdrucke::Jede Rechnung auf zwei Druckern ausgedruckt, auf dem zweiten in 2 Exemplaren"
 
           "== Drucker 3 umbenennen =="
           Edit-Config { param($c) ($c.printers | Where-Object id -eq 3).name = 'PDF-Ablage Quittungen' }

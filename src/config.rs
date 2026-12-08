@@ -14,6 +14,8 @@ pub const SETUP_ASSET: &str = "PDF-Ablage-Setup.exe";
 pub const MAX_PRINTERS: usize = 5;
 /// Speicherorte je Drucker (Hauptordner + bis zu 4 weitere)
 pub const MAX_DIRS: usize = 5;
+/// Höchstens so viele Papierausdrucke je PDF-Drucker (z. B. Briefpapier, Durchschlag, Ablage)
+pub const MAX_PRINTS: usize = 4;
 pub const DEFAULT_PATTERN: &str = "{datum}_{uhrzeit}_{titel}.pdf";
 
 /// Entwicklungs-Builds (ohne Versionsnummer) suchen nicht nach Updates.
@@ -75,9 +77,13 @@ pub struct PrinterConfig {
     /// Dateinamen-Vorlage, Platzhalter: {titel} {datum} {uhrzeit} {programm} ({zeit} = {uhrzeit})
     pub filename_pattern: String,
     pub open_after_save: bool,
-    /// Gespeicherte PDF zusätzlich ausdrucken ("" = Windows-Standarddrucker)
+    /// Gespeicherte PDF zusätzlich auf Papier ausdrucken, und zwar jeden Eintrag in `prints`
     pub print_after_save: bool,
+    /// Drucker des ersten Ausdrucks (für ältere Versionen; maßgeblich ist `prints`)
     pub print_printer: String,
+    /// Ausdrucke: je Eintrag Drucker, Papierfach und Anzahl (z. B. Briefpapier aus Fach 1,
+    /// Durchschlag aus Fach 2, Ablage aus Fach 3)
+    pub prints: Vec<PrintOut>,
     /// Versandetikett (z. B. DHL): nach dem Speichern den Etikettbereich wählen lassen und nur
     /// diesen auf einen Etikettendrucker drucken
     pub label: bool,
@@ -86,6 +92,38 @@ pub struct PrinterConfig {
     pub label_paper: String,
     /// Papierformat für erkannte Internetmarken ("" = wie `label_paper`)
     pub stamp_paper: String,
+}
+
+/// Ein Papierausdruck.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PrintOut {
+    /// Drucker ("" = Windows-Standarddrucker)
+    pub printer: String,
+    /// Papierfach, Name wie im Treiber ("" = automatisch)
+    pub tray: String,
+    /// Anzahl (1–9)
+    pub copies: u8,
+}
+
+impl Default for PrintOut {
+    fn default() -> Self {
+        Self { printer: String::new(), tray: String::new(), copies: 1 }
+    }
+}
+
+impl PrintOut {
+    /// Kurzbeschreibung für Meldungen, z. B. „HP Color Laser, Fach 2, 2×“.
+    pub fn describe(&self, printer: &str) -> String {
+        let mut s = printer.to_string();
+        if !self.tray.trim().is_empty() {
+            s.push_str(&format!(", {}", self.tray.trim()));
+        }
+        if self.copies > 1 {
+            s.push_str(&format!(", {}×", self.copies));
+        }
+        s
+    }
 }
 
 impl PrinterConfig {
@@ -101,6 +139,7 @@ impl PrinterConfig {
             open_after_save: false,
             print_after_save: false,
             print_printer: String::new(),
+            prints: Vec::new(),
             label: false,
             label_printer: String::new(),
             label_paper: String::new(),
@@ -220,6 +259,15 @@ impl Config {
             if p.filename_pattern.trim().is_empty() {
                 p.filename_pattern = DEFAULT_PATTERN.into();
             }
+            // Ältere Einstellung: ein Ausdruck auf `print_printer`
+            if p.prints.is_empty() && p.print_after_save {
+                p.prints.push(PrintOut { printer: p.print_printer.clone(), ..PrintOut::default() });
+            }
+            p.prints.truncate(MAX_PRINTS);
+            for o in &mut p.prints {
+                o.copies = o.copies.clamp(1, 9);
+            }
+            p.print_printer = p.prints.first().map(|o| o.printer.clone()).unwrap_or_default();
             let dirs = p.all_dirs();
             if !dirs.is_empty() {
                 p.set_dirs(&dirs);
@@ -305,10 +353,31 @@ mod tests {
         assert_eq!(p.filename_pattern, "{titel}");
         assert!(p.open_after_save && p.print_after_save);
         assert_eq!(p.print_printer, "Brother");
+        assert_eq!(p.prints, vec![PrintOut { printer: "Brother".into(), tray: String::new(), copies: 1 }]);
         assert!(!c.notify);
         // Alte Felder werden nicht mehr geschrieben
         let out = serde_json::to_string(&c).unwrap();
         assert!(!out.contains("printer_name") && out.contains("printers"));
+    }
+
+    #[test]
+    fn mehrere_ausdrucke() {
+        // Drei Ausdrucke aus verschiedenen Fächern; Anzahl wird begrenzt, erster Drucker gespiegelt
+        let c = parse(
+            r#"{"printers":[{"id":1,"name":"Rechnung","print_after_save":true,"prints":[
+                {"printer":"HP","tray":"Fach 1"},
+                {"printer":"HP","tray":"Fach 2","copies":0},
+                {"printer":"HP","tray":"Fach 3","copies":42}]}]}"#,
+        );
+        let p = &c.printers[0];
+        assert_eq!(p.prints.len(), 3);
+        assert_eq!(p.prints.iter().map(|o| o.copies).collect::<Vec<_>>(), vec![1, 1, 9]);
+        assert_eq!(p.print_printer, "HP");
+        assert_eq!(p.prints[2].describe("HP"), "HP, Fach 3, 9×");
+        assert_eq!(PrintOut::default().describe("Brother"), "Brother");
+        // Ohne Ausdruck bleibt die Liste leer
+        let c = parse(r#"{"printers":[{"id":1,"name":"A"}]}"#);
+        assert!(c.printers[0].prints.is_empty());
     }
 
     #[test]

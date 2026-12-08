@@ -108,12 +108,14 @@ fn run(cmd: &str, args: &[String]) -> Result<i32> {
                 Some(p) => p.clone(),
                 None => {
                     let cfg = config::load();
-                    watch::resolve_print_printer(&cfg, &cfg.first())?
+                    let first = cfg.first();
+                    let wanted = first.prints.first().map(|o| o.printer.clone()).unwrap_or_default();
+                    watch::resolve_printer(&cfg, &first.name, &wanted)?
                 }
             };
             let path = Path::new(file);
             let doc_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let pages = pdf::PdfPrinter::new()?.print(path, &printer, &doc_name)?;
+            let pages = pdf::PdfPrinter::new()?.print(&pdf::read_pdf(path)?, &printer, "", 1, &doc_name)?;
             ui::message(&format!("{pages} Seite(n) an '{printer}' gedruckt."), false);
             Ok(0)
         }

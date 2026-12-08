@@ -2,7 +2,7 @@
 //!
 //! Läuft im Haupt-Thread der Tray-App (oder eigenständig über den Befehl "einstellungen").
 
-use crate::config::{self, Config, PrinterConfig, APP_NAME, MAX_DIRS, MAX_PRINTERS};
+use crate::config::{self, Config, PrintOut, PrinterConfig, APP_NAME, MAX_DIRS, MAX_PRINTERS, MAX_PRINTS};
 use crate::util::wide;
 use crate::{install, logic, spooler, ui};
 use std::cell::RefCell;
@@ -40,7 +40,12 @@ const IDC_DIR_REMOVE: i32 = 118;
 const IDC_PATTERN: i32 = 113;
 const IDC_OPEN: i32 = 114;
 const IDC_PRINT: i32 = 115;
-const IDC_TARGET: i32 = 116;
+/// Zeilen der Ausdrucke: Drucker, Papierfach, Anzahl (je + Zeilennummer)
+const IDC_ROW_PRN: i32 = 130;
+const IDC_ROW_TRAY: i32 = 140;
+const IDC_ROW_COPIES: i32 = 150;
+/// Höchste Anzahl je Ausdruck
+const MAX_COPIES: usize = 9;
 const IDC_SAVE: i32 = 120;
 const IDC_CLOSE: i32 = 121;
 const IDC_STATUS: i32 = 122;
@@ -83,8 +88,11 @@ struct Settings {
     standalone: bool,
     working: Vec<PrinterConfig>,
     current: usize,
-    /// Einträge der Druckerauswahl ab Index 1 (Index 0 = Windows-Standarddrucker)
+    /// Echte Drucker für die Ausdrucke (in den Zeilen ab Index 2: 0 = kein Ausdruck,
+    /// 1 = Windows-Standarddrucker)
     targets: Vec<String>,
+    /// Papierfächer je Ausdruck-Zeile (in der Auswahl ab Index 1: 0 = automatisch)
+    row_trays: Vec<Vec<String>>,
     /// Speicherorte des gewählten Druckers (erster = Hauptordner)
     dirs: Vec<String>,
     /// Auswahl für den Etikettendrucker und dessen Papierformate (Index 0 = Standardformat)
@@ -139,7 +147,7 @@ impl Settings {
     /// Felder des gewählten Druckers in die Arbeitskopie übernehmen.
     fn store(&mut self) {
         let h = self.hwnd;
-        let targets = self.targets.clone();
+        let prints = self.read_prints();
         let Some(p) = self.working.get_mut(self.current) else { return };
         p.name = text(h, IDC_NAME).trim().to_string();
         let dirs = self.dirs.clone();
@@ -147,8 +155,8 @@ impl Settings {
         p.filename_pattern = text(h, IDC_PATTERN).trim().to_string();
         p.open_after_save = checked(h, IDC_OPEN);
         p.print_after_save = checked(h, IDC_PRINT);
-        let sel = send(h, IDC_TARGET, CB_GETCURSEL, 0, 0);
-        p.print_printer = if sel <= 0 { String::new() } else { targets.get(sel as usize - 1).cloned().unwrap_or_default() };
+        p.prints = prints;
+        p.print_printer = p.prints.first().map(|o| o.printer.clone()).unwrap_or_default();
         p.label = checked(h, IDC_LABEL_ON);
         let sel = send(h, IDC_LABEL_PRN, CB_GETCURSEL, 0, 0);
         p.label_printer = if sel < 0 { String::new() } else { self.label_printers.get(sel as usize).cloned().unwrap_or_default() };
@@ -156,6 +164,103 @@ impl Settings {
         p.label_paper = if sel <= 0 { String::new() } else { self.label_papers.get(sel as usize - 1).cloned().unwrap_or_default() };
         let sel = send(h, IDC_STAMP_PAPER, CB_GETCURSEL, 0, 0);
         p.stamp_paper = if sel <= 0 { String::new() } else { self.label_papers.get(sel as usize - 1).cloned().unwrap_or_default() };
+    }
+
+    /// Ausdrucke aus den Zeilen lesen (Zeilen mit „kein Ausdruck“ entfallen).
+    fn read_prints(&self) -> Vec<PrintOut> {
+        let h = self.hwnd;
+        let mut out = Vec::new();
+        for i in 0..MAX_PRINTS {
+            let row = i as i32;
+            let sel = send(h, IDC_ROW_PRN + row, CB_GETCURSEL, 0, 0);
+            if sel <= 0 {
+                continue;
+            }
+            let printer = if sel == 1 { String::new() } else { self.targets.get(sel as usize - 2).cloned().unwrap_or_default() };
+            let t = send(h, IDC_ROW_TRAY + row, CB_GETCURSEL, 0, 0);
+            let tray = if t <= 0 {
+                String::new()
+            } else {
+                self.row_trays.get(i).and_then(|v| v.get(t as usize - 1)).cloned().unwrap_or_default()
+            };
+            let copies = (send(h, IDC_ROW_COPIES + row, CB_GETCURSEL, 0, 0).max(0) + 1) as u8;
+            out.push(PrintOut { printer, tray, copies });
+        }
+        out
+    }
+
+    /// Papierfächer des Druckers der Zeile `row` eintragen und `wanted` auswählen.
+    fn fill_trays(&mut self, row: usize, wanted: &str) {
+        let h = self.hwnd;
+        let id = IDC_ROW_TRAY + row as i32;
+        let sel = send(h, IDC_ROW_PRN + row as i32, CB_GETCURSEL, 0, 0);
+        let printer = match sel {
+            s if s <= 0 => None,
+            1 => spooler::default_printer(),
+            s => self.targets.get(s as usize - 2).cloned(),
+        };
+        let mut trays: Vec<String> =
+            printer.map(|p| spooler::bins(&p).into_iter().map(|(_, n)| n).collect()).unwrap_or_default();
+        if !wanted.is_empty() && !trays.iter().any(|t| t == wanted) {
+            trays.push(wanted.to_string());
+        }
+        send(h, id, CB_RESETCONTENT, 0, 0);
+        let auto = wide("Fach: automatisch");
+        send(h, id, CB_ADDSTRING, 0, auto.as_ptr() as LPARAM);
+        for t in &trays {
+            let w = wide(t);
+            send(h, id, CB_ADDSTRING, 0, w.as_ptr() as LPARAM);
+        }
+        let pos = trays.iter().position(|t| t == wanted).map_or(0, |i| i + 1);
+        send(h, id, CB_SETCURSEL, pos, 0);
+        if let Some(v) = self.row_trays.get_mut(row) {
+            *v = trays;
+        }
+    }
+
+    /// Ausdruck-Zeilen mit den Einträgen `prints` füllen.
+    fn fill_prints(&mut self, prints: &[PrintOut]) {
+        let h = self.hwnd;
+        let default = spooler::default_printer().unwrap_or_else(|| "–".into());
+        self.row_trays = vec![Vec::new(); MAX_PRINTS];
+        for i in 0..MAX_PRINTS {
+            let row = i as i32;
+            let out = prints.get(i);
+            send(h, IDC_ROW_PRN + row, CB_RESETCONTENT, 0, 0);
+            for t in ["– kein Ausdruck –".to_string(), format!("Windows-Standarddrucker ({default})")]
+                .iter()
+                .chain(self.targets.iter())
+            {
+                let w = wide(t);
+                send(h, IDC_ROW_PRN + row, CB_ADDSTRING, 0, w.as_ptr() as LPARAM);
+            }
+            let sel = match out {
+                None => 0,
+                Some(o) if o.printer.is_empty() => 1,
+                Some(o) => self.targets.iter().position(|t| *t == o.printer).map_or(1, |i| i + 2),
+            };
+            send(h, IDC_ROW_PRN + row, CB_SETCURSEL, sel, 0);
+            send(h, IDC_ROW_COPIES + row, CB_RESETCONTENT, 0, 0);
+            for n in 1..=MAX_COPIES {
+                let w = wide(&format!("{n}×"));
+                send(h, IDC_ROW_COPIES + row, CB_ADDSTRING, 0, w.as_ptr() as LPARAM);
+            }
+            let copies = out.map_or(1, |o| o.copies.clamp(1, MAX_COPIES as u8)) as usize;
+            send(h, IDC_ROW_COPIES + row, CB_SETCURSEL, copies - 1, 0);
+            self.fill_trays(i, out.map_or("", |o| o.tray.as_str()));
+        }
+    }
+
+    /// Ausdruck-Zeilen nur bei eingeschaltetem Ausdruck bedienbar; leere Zeilen ohne Fach/Anzahl.
+    fn update_print_controls(&self) {
+        let h = self.hwnd;
+        let on = checked(h, IDC_PRINT);
+        for row in 0..MAX_PRINTS as i32 {
+            let used = send(h, IDC_ROW_PRN + row, CB_GETCURSEL, 0, 0) > 0;
+            enable(h, IDC_ROW_PRN + row, on);
+            enable(h, IDC_ROW_TRAY + row, on && used);
+            enable(h, IDC_ROW_COPIES + row, on && used);
+        }
     }
 
     /// Papierformate des Etikettendruckers eintragen und `wanted` (Paketschein) bzw.
@@ -225,23 +330,14 @@ impl Settings {
             .into_iter()
             .filter(|n| !own.iter().chain(saved_own.iter()).any(|o| o.eq_ignore_ascii_case(n)))
             .collect();
-        if !p.print_printer.is_empty() && !targets.contains(&p.print_printer) {
-            targets.push(p.print_printer.clone());
+        for o in &p.prints {
+            if !o.printer.is_empty() && !targets.contains(&o.printer) {
+                targets.push(o.printer.clone());
+            }
         }
-        send(h, IDC_TARGET, CB_RESETCONTENT, 0, 0);
-        let default = spooler::default_printer().unwrap_or_else(|| "–".into());
-        let first = wide(&format!("Windows-Standarddrucker ({default})"));
-        send(h, IDC_TARGET, CB_ADDSTRING, 0, first.as_ptr() as LPARAM);
-        for t in &targets {
-            let w = wide(t);
-            send(h, IDC_TARGET, CB_ADDSTRING, 0, w.as_ptr() as LPARAM);
-        }
-        let sel = if p.print_printer.is_empty() {
-            0
-        } else {
-            targets.iter().position(|t| *t == p.print_printer).map_or(0, |i| i + 1)
-        };
-        send(h, IDC_TARGET, CB_SETCURSEL, sel, 0);
+        self.targets = targets.clone();
+        self.fill_prints(&p.prints);
+        self.update_print_controls();
 
         // Etikettendrucker: dieselben echten Drucker
         let mut label_printers = targets.clone();
@@ -359,6 +455,9 @@ fn validate(working: &[PrinterConfig], saved: &Config) -> Result<(), String> {
         if let Some(msg) = logic::pattern_problem(&p.filename_pattern) {
             return Err(format!("„{}“: {msg}", p.name));
         }
+        if p.print_after_save && p.prints.is_empty() {
+            return Err(format!("„{}“: Bitte mindestens einen Drucker für den Ausdruck wählen.", p.name));
+        }
         if p.label && p.label_printer.trim().is_empty() {
             return Err(format!("„{}“: Bitte für das Versandetikett einen Etikettendrucker wählen.", p.name));
         }
@@ -374,7 +473,7 @@ fn validate(working: &[PrinterConfig], saved: &Config) -> Result<(), String> {
         if p.label && own(&p.label_printer) {
             return Err(format!("„{}“: Der Etikettendrucker darf kein PDF-Ablage-Drucker sein.", p.name));
         }
-        if p.print_after_save && working.iter().any(|o| o.name.eq_ignore_ascii_case(&p.print_printer)) {
+        if p.print_after_save && p.prints.iter().any(|o| own(&o.printer)) {
             return Err(format!(
                 "„{}“ kann nicht auf einen PDF-Ablage-Drucker ausdrucken (Endlosschleife).",
                 p.name
@@ -521,6 +620,22 @@ fn on_command(hwnd: HWND, id: i32, code: u32) {
                 with(|st| st.add(label));
             }
         }
+        (IDC_PRINT, BN_CLICKED) => {
+            with(|st| {
+                // Eingeschaltet, aber noch kein Drucker gewählt: Standarddrucker vorschlagen
+                if checked(hwnd, IDC_PRINT) && send(hwnd, IDC_ROW_PRN, CB_GETCURSEL, 0, 0) <= 0 {
+                    send(hwnd, IDC_ROW_PRN, CB_SETCURSEL, 1, 0);
+                    st.fill_trays(0, "");
+                }
+                st.update_print_controls();
+            });
+        }
+        (id, CBN_SELCHANGE) if (IDC_ROW_PRN..IDC_ROW_PRN + MAX_PRINTS as i32).contains(&id) => {
+            with(|st| {
+                st.fill_trays((id - IDC_ROW_PRN) as usize, "");
+                st.update_print_controls();
+            });
+        }
         (IDC_LABEL_ON, BN_CLICKED) => {
             with(|st| st.update_label_controls());
         }
@@ -620,7 +735,7 @@ pub fn open(cfg: Arc<Mutex<Config>>, on_saved: Option<Hook>, standalone: bool) {
         let font = CreateFontIndirectW(&ncm.lfMessageFont);
 
         let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-        let mut rect = RECT { left: 0, top: 0, right: sc(660), bottom: sc(512) };
+        let mut rect = RECT { left: 0, top: 0, right: sc(660), bottom: sc(602) };
         AdjustWindowRectEx(&mut rect, style, 0, 0);
         let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
         let x = ((GetSystemMetrics(SM_CXSCREEN) - w) / 2).max(0);
@@ -653,9 +768,9 @@ pub fn open(cfg: Arc<Mutex<Config>>, on_saved: Option<Hook>, standalone: bool) {
 
         // Links: Druckerliste
         ctl("STATIC", "PDF-Drucker (höchstens 5):", 0, 0, (12, 12, 190, 18), IDC_LABEL);
-        ctl("LISTBOX", "", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, WS_EX_CLIENTEDGE, (12, 32, 190, 426), IDC_LIST);
-        ctl("BUTTON", "Hinzufügen", WS_TABSTOP, 0, (12, 466, 93, 28), IDC_ADD);
-        ctl("BUTTON", "Entfernen", WS_TABSTOP, 0, (109, 466, 93, 28), IDC_REMOVE);
+        ctl("LISTBOX", "", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, WS_EX_CLIENTEDGE, (12, 32, 190, 516), IDC_LIST);
+        ctl("BUTTON", "Hinzufügen", WS_TABSTOP, 0, (12, 556, 93, 28), IDC_ADD);
+        ctl("BUTTON", "Entfernen", WS_TABSTOP, 0, (109, 556, 93, 28), IDC_REMOVE);
 
         // Rechts: Einstellungen des gewählten Druckers
         let x = 220;
@@ -669,18 +784,23 @@ pub fn open(cfg: Arc<Mutex<Config>>, on_saved: Option<Hook>, standalone: bool) {
         ctl("STATIC", "Dateiname (Platzhalter: {titel} {datum} {uhrzeit} {programm}):", 0, 0, (x, 196, 428, 18), IDC_LABEL);
         ctl("EDIT", "", WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, (x, 216, 428, 24), IDC_PATTERN);
         ctl("BUTTON", "PDF nach dem Speichern öffnen (aus dem Hauptordner)", WS_TABSTOP | BS_AUTOCHECKBOX, 0, (x, 252, 428, 22), IDC_OPEN);
-        ctl("BUTTON", "PDF zusätzlich ausdrucken auf:", WS_TABSTOP | BS_AUTOCHECKBOX, 0, (x, 280, 428, 22), IDC_PRINT);
-        ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, (x + 20, 306, 408, 240), IDC_TARGET);
-        ctl("BUTTON", "Versandetikett (z. B. DHL): Etikettbereich wählen und drucken auf:", WS_TABSTOP | BS_AUTOCHECKBOX, 0, (x, 340, 428, 22), IDC_LABEL_ON);
-        ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, (x + 20, 366, 230, 240), IDC_LABEL_PRN);
-        ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, (x + 256, 366, 172, 240), IDC_LABEL_PAPER);
-        ctl("STATIC", "Internetmarken (einzeln) auf Format:", 0, 0, (x + 20, 401, 232, 18), IDC_LABEL);
-        ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, (x + 256, 398, 172, 240), IDC_STAMP_PAPER);
+        ctl("BUTTON", "PDF zusätzlich ausdrucken (z. B. Briefpapier, Durchschlag, Ablage):", WS_TABSTOP | BS_AUTOCHECKBOX, 0, (x, 280, 428, 22), IDC_PRINT);
+        for row in 0..MAX_PRINTS as i32 {
+            let y = 306 + row * 30;
+            ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, (x + 20, y, 206, 240), IDC_ROW_PRN + row);
+            ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, (x + 232, y, 140, 240), IDC_ROW_TRAY + row);
+            ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, (x + 378, y, 50, 240), IDC_ROW_COPIES + row);
+        }
+        ctl("BUTTON", "Versandetikett (z. B. DHL): Etikettbereich wählen und drucken auf:", WS_TABSTOP | BS_AUTOCHECKBOX, 0, (x, 430, 428, 22), IDC_LABEL_ON);
+        ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, (x + 20, 456, 230, 240), IDC_LABEL_PRN);
+        ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, (x + 256, 456, 172, 240), IDC_LABEL_PAPER);
+        ctl("STATIC", "Internetmarken (einzeln) auf Format:", 0, 0, (x + 20, 491, 232, 18), IDC_LABEL);
+        ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, (x + 256, 488, 172, 240), IDC_STAMP_PAPER);
 
         // Unten
-        ctl("STATIC", "", 0, 0, (x, 434, 428, 20), IDC_STATUS);
-        ctl("BUTTON", "Speichern", WS_TABSTOP | BS_DEFPUSHBUTTON, 0, (x + 254, 466, 84, 28), IDC_SAVE);
-        ctl("BUTTON", "Schließen", WS_TABSTOP, 0, (x + 344, 466, 84, 28), IDC_CLOSE);
+        ctl("STATIC", "", 0, 0, (x, 524, 428, 20), IDC_STATUS);
+        ctl("BUTTON", "Speichern", WS_TABSTOP | BS_DEFPUSHBUTTON, 0, (x + 254, 556, 84, 28), IDC_SAVE);
+        ctl("BUTTON", "Schließen", WS_TABSTOP, 0, (x + 344, 556, 84, 28), IDC_CLOSE);
 
         let working = cfg.lock().map(|c| c.printers.clone()).unwrap_or_default();
         SETTINGS.with(|s| {
@@ -693,6 +813,7 @@ pub fn open(cfg: Arc<Mutex<Config>>, on_saved: Option<Hook>, standalone: bool) {
                 working,
                 current: 0,
                 targets: Vec::new(),
+                row_trays: vec![Vec::new(); MAX_PRINTS],
                 dirs: Vec::new(),
                 label_printers: Vec::new(),
                 label_papers: Vec::new(),

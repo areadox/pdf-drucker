@@ -4,7 +4,7 @@
 //! pro Auftrag). Dadurch kann nichts überschrieben werden, auch wenn mehrere Dokumente direkt
 //! hintereinander oder auf mehreren Druckern gleichzeitig gedruckt werden.
 
-use crate::config::{self, Config, PrinterConfig, PIPE_NAME};
+use crate::config::{self, Config, PrintOut, PrinterConfig, PIPE_NAME};
 use crate::util::wide;
 use crate::{logic, pdf, spooler, ui};
 use anyhow::{bail, Context, Result};
@@ -240,7 +240,7 @@ fn save_job(
     p: &PrinterConfig,
     job: &Job,
     events: &Events,
-    print_tx: &Sender<(PathBuf, String)>,
+    print_tx: &Sender<PrintJob>,
 ) -> Result<()> {
     let (data, doc) = (&job.data, job.document.as_deref());
     if data.is_empty() {
@@ -291,11 +291,16 @@ fn save_job(
     }
     (events.as_ref())(Event::Saved(first.clone(), saved.len()));
     if p.print_after_save {
-        match resolve_print_printer(c, p) {
-            Ok(target) => {
-                let _ = print_tx.send((first, target));
+        // Die PDF liegt schon im Speicher: Alle Ausdrucke klappen auch, wenn der Speicherort
+        // (z. B. Paperless) die Datei inzwischen abgeholt hat
+        let pdf = Arc::new(data.clone());
+        for out in &p.prints {
+            match resolve_printer(c, &p.name, &out.printer) {
+                Ok(printer) => {
+                    let _ = print_tx.send(PrintJob { path: first.clone(), data: pdf.clone(), printer, out: out.clone() });
+                }
+                Err(e) => (events.as_ref())(Event::PrintFailed(first.clone(), format!("{e:#}"))),
             }
-            Err(e) => (events.as_ref())(Event::PrintFailed(first, format!("{e:#}"))),
         }
     }
     Ok(())
@@ -329,41 +334,53 @@ fn save_to(dir: &Path, stem: &str, data: &[u8]) -> Result<PathBuf> {
     })
 }
 
-/// Zieldrucker für den zusätzlichen Ausdruck; nie ein PDF-Ablage-Drucker (Endlosschleife).
-pub fn resolve_print_printer(c: &Config, p: &PrinterConfig) -> Result<String> {
-    let name = if p.print_printer.trim().is_empty() {
+/// Zieldrucker eines Ausdrucks ("" = Windows-Standarddrucker); nie ein PDF-Ablage-Drucker
+/// (Endlosschleife). `owner`: Name des PDF-Ablage-Druckers für die Fehlermeldung.
+pub fn resolve_printer(c: &Config, owner: &str, wanted: &str) -> Result<String> {
+    let name = if wanted.trim().is_empty() {
         spooler::default_printer().context("Es ist kein Windows-Standarddrucker eingestellt.")?
     } else {
-        p.print_printer.clone()
+        wanted.to_string()
     };
     if c.is_own_printer(&name) {
         bail!(
             "'{name}' ist selbst ein PDF-Ablage-Drucker – das ergäbe eine Endlosschleife.\n\
-             Bitte in den Einstellungen bei „{}“ einen echten Drucker wählen.",
-            p.name
+             Bitte in den Einstellungen bei „{owner}“ einen echten Drucker wählen."
         );
     }
     Ok(name)
 }
 
-/// Hintergrund-Thread, der PDFs der Reihe nach ausdruckt.
-fn start_print_worker(events: Events) -> Sender<(PathBuf, String)> {
-    let (tx, rx) = mpsc::channel::<(PathBuf, String)>();
+/// Ein Papierausdruck in der Warteschlange.
+struct PrintJob {
+    /// Gespeicherte PDF (für Meldungen und den Dokumentnamen)
+    path: PathBuf,
+    /// Inhalt der PDF
+    data: Arc<Vec<u8>>,
+    /// Aufgelöster Drucker
+    printer: String,
+    out: PrintOut,
+}
+
+/// Hintergrund-Thread, der die Ausdrucke der Reihe nach ausführt.
+fn start_print_worker(events: Events) -> Sender<PrintJob> {
+    let (tx, rx) = mpsc::channel::<PrintJob>();
     thread::spawn(move || {
         let mut printer: Option<pdf::PdfPrinter> = None;
-        for (path, target) in rx {
-            match print_one(&mut printer, &path, &target) {
+        for job in rx {
+            let target = job.out.describe(&job.printer);
+            match print_one(&mut printer, &job) {
                 Ok(pages) => {
                     log_info!(
-                        "Gedruckt ({pages} Seite{}) auf '{target}': {}",
+                        "Gedruckt ({pages} Seite{}) auf {target}: {}",
                         if pages == 1 { "" } else { "n" },
-                        path.display()
+                        job.path.display()
                     );
-                    (events.as_ref())(Event::Printed(path, target));
+                    (events.as_ref())(Event::Printed(job.path, target));
                 }
                 Err(e) => {
-                    log_error!("Drucken fehlgeschlagen ({}): {e:#}", path.display());
-                    (events.as_ref())(Event::PrintFailed(path, format!("{e:#}")));
+                    log_error!("Drucken fehlgeschlagen ({target}, {}): {e:#}", job.path.display());
+                    (events.as_ref())(Event::PrintFailed(job.path, format!("{target}: {e:#}")));
                 }
             }
         }
@@ -371,12 +388,18 @@ fn start_print_worker(events: Events) -> Sender<(PathBuf, String)> {
     tx
 }
 
-fn print_one(printer: &mut Option<pdf::PdfPrinter>, path: &Path, target: &str) -> Result<usize> {
+fn print_one(printer: &mut Option<pdf::PdfPrinter>, job: &PrintJob) -> Result<usize> {
     if printer.is_none() {
         *printer = Some(pdf::PdfPrinter::new()?);
     }
-    let doc_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    printer.as_ref().context("pdfium nicht geladen")?.print(path, target, &doc_name)
+    let doc_name = job.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    printer.as_ref().context("pdfium nicht geladen")?.print(
+        &job.data,
+        &job.printer,
+        &job.out.tray,
+        job.out.copies as u32,
+        &doc_name,
+    )
 }
 
 /// Empfang ohne Tray (Befehl "run").

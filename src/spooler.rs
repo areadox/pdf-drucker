@@ -167,26 +167,42 @@ pub fn list_printers(exclude: Option<&str>) -> Vec<String> {
 
 /// Papierformate des Druckers aus dem Treiber: (Nummer, Name), z. B. (240, "2166659 DHL Labels").
 pub fn papers(printer: &str) -> Vec<(u16, String)> {
-    use windows_sys::Win32::Storage::Xps::{DeviceCapabilitiesW, DC_PAPERNAMES, DC_PAPERS};
+    use windows_sys::Win32::Storage::Xps::{DC_PAPERNAMES, DC_PAPERS};
+    capability_names(printer, DC_PAPERS, DC_PAPERNAMES, 64)
+}
+
+/// Papierfächer des Druckers aus dem Treiber: (Nummer, Name), z. B. (258, "Fach 2").
+pub fn bins(printer: &str) -> Vec<(u16, String)> {
+    use windows_sys::Win32::Storage::Xps::{DC_BINNAMES, DC_BINS};
+    capability_names(printer, DC_BINS, DC_BINNAMES, 24)
+}
+
+/// Nummern und Namen einer Treiber-Fähigkeit (Papierformate, Fächer). `name_len`: Länge eines
+/// Namens im Puffer (64 bei Formaten, 24 bei Fächern).
+fn capability_names(printer: &str, ids_cap: u16, names_cap: u16, name_len: usize) -> Vec<(u16, String)> {
+    use windows_sys::Win32::Storage::Xps::DeviceCapabilitiesW;
+    if printer.trim().is_empty() {
+        return Vec::new();
+    }
     let name = wide(printer);
     let port = port_name(printer).map(|p| wide(&p));
     let port_ptr = port.as_ref().map_or(null(), |p| p.as_ptr());
     unsafe {
-        let n = DeviceCapabilitiesW(name.as_ptr(), port_ptr, DC_PAPERS, null_mut(), null());
-        let m = DeviceCapabilitiesW(name.as_ptr(), port_ptr, DC_PAPERNAMES, null_mut(), null());
+        let n = DeviceCapabilitiesW(name.as_ptr(), port_ptr, ids_cap, null_mut(), null());
+        let m = DeviceCapabilitiesW(name.as_ptr(), port_ptr, names_cap, null_mut(), null());
         if n <= 0 || m != n {
             return Vec::new();
         }
         let n = n as usize;
         let mut ids = vec![0u16; n];
-        let mut names = vec![0u16; n * 64];
-        if DeviceCapabilitiesW(name.as_ptr(), port_ptr, DC_PAPERS, ids.as_mut_ptr(), null()) <= 0
-            || DeviceCapabilitiesW(name.as_ptr(), port_ptr, DC_PAPERNAMES, names.as_mut_ptr(), null()) <= 0
+        let mut names = vec![0u16; n * name_len];
+        if DeviceCapabilitiesW(name.as_ptr(), port_ptr, ids_cap, ids.as_mut_ptr(), null()) <= 0
+            || DeviceCapabilitiesW(name.as_ptr(), port_ptr, names_cap, names.as_mut_ptr(), null()) <= 0
         {
             return Vec::new();
         }
         ids.into_iter()
-            .zip(names.chunks_exact(64))
+            .zip(names.chunks_exact(name_len))
             .map(|(id, raw)| {
                 let end = raw.iter().position(|&c| c == 0).unwrap_or(raw.len());
                 (id, String::from_utf16_lossy(&raw[..end]).trim().to_string())

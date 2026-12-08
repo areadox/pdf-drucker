@@ -24,7 +24,7 @@ Stand: November 2026, Angaben laut Herstellerseiten bzw. Download-Portalen (heis
 - **Kleine Büros und Werkstätten:** Rechnungen, Lieferscheine und Auftragsbestätigungen werden beim Drucken automatisch als PDF abgelegt – ohne dass jemand jedes Mal einen Dateinamen eintippt.
 - **Ältere Branchen- oder Warenwirtschaftssoftware**, die selbst kein PDF erzeugen kann: Einfach auf „PDF-Ablage“ drucken, die Rechnung liegt sofort im Rechnungsordner.
 - **Ablage an mehreren Orten gleichzeitig**, z. B. lokal, in der Nextcloud und auf dem NAS.
-- **Papier und PDF zugleich:** Die PDF wird gespeichert und zusätzlich auf einem echten Drucker ausgegeben.
+- **Papier und PDF zugleich:** Die PDF wird gespeichert und zusätzlich auf Papier ausgegeben – auch mehrfach, z. B. eine Rechnung auf Briefpapier aus Fach 1, als Durchschlag aus Fach 2 und als Ablage aus Fach 3.
 - **Versandetiketten (z. B. DHL):** Die PDF wird abgelegt, und nur das Etikett daraus kommt aus dem Etikettendrucker (z. B. DYMO LabelWriter mit Etiketten 102 × 210 mm).
 - **Internetmarken der Deutschen Post:** werden auf dem A4-Bogen erkannt und einzeln in Originalgröße auf Etiketten gedruckt.
 
@@ -52,7 +52,7 @@ Sie können **bis zu fünf PDF-Drucker** einrichten, jeder mit eigenem Namen, ei
   - **Speicherorte** – bis zu 5; die PDF wird in allen gespeichert. Der erste ist der **Hauptordner**: Den öffnet „Zielordner öffnen“, und aus ihm wird die PDF geöffnet bzw. ausgedruckt.
   - **Dateiname** – Vorlage mit Platzhaltern, siehe unten
   - **PDF nach dem Speichern öffnen**
-  - **PDF zusätzlich ausdrucken auf:** Windows-Standarddrucker oder ein bestimmter Drucker
+  - **PDF zusätzlich ausdrucken:** bis zu 4 Ausdrucke, je Zeile **Drucker** (Windows-Standarddrucker oder ein bestimmter), **Papierfach** („automatisch“ oder ein Fach des Druckers) und **Anzahl** (1–9). Zeilen mit „– kein Ausdruck –“ entfallen. Beispiel Rechnung: Zeile 1 Briefpapier aus Fach 1, Zeile 2 Durchschlag aus Fach 2, Zeile 3 Ablage aus Fach 3.
   - **Versandetikett** – nach dem Speichern öffnet sich ein Fenster, in dem Sie auf der PDF den Etikettbereich wählen; nur dieser wird auf den gewählten **Etikettendrucker** im gewählten **Format** gedruckt (siehe [Versandetiketten](#versandetiketten-z-b-dhl))
   - **Internetmarken auf Format** – Etikettenformat für erkannte Internetmarken (z. B. DYMO 11354 oder 99012), „wie Paketschein“ = dasselbe Format
 - **Hinzufügen** fragt, ob der neue Drucker Versandetiketten drucken soll. Bei „Ja“ sind Name („DHL-Etikett“), Dateiname, Etikettendrucker und Format schon vorausgefüllt – ein DYMO und das DHL-Format 2166659 werden automatisch erkannt.
@@ -92,8 +92,9 @@ Je Drucker in `printers`:
 | `extra_dirs` | weitere Speicherorte (bis zu 4) |
 | `filename_pattern` | Dateinamen-Vorlage |
 | `open_after_save` | PDF nach dem Speichern öffnen |
-| `print_after_save` | gespeicherte PDF zusätzlich ausdrucken |
-| `print_printer` | Drucker dafür (leer = Windows-Standarddrucker) |
+| `print_after_save` | gespeicherte PDF zusätzlich auf Papier ausdrucken (alle Einträge in `prints`) |
+| `prints` | Ausdrucke (bis zu 4): je `printer` (leer = Windows-Standarddrucker), `tray` (Papierfach wie im Treiber, leer = automatisch) und `copies` (1–9) |
+| `print_printer` | Drucker des ersten Ausdrucks – nur für ältere Versionen; ältere Einstellungen werden beim Start in `prints` übernommen |
 | `label` | Versandetikett: nach dem Speichern Etikettbereich wählen und drucken |
 | `label_printer` | Etikettendrucker dafür |
 | `label_paper` | Papierformat des Etikettendruckers, Name wie im Treiber (leer = dessen Standard) |
@@ -201,7 +202,7 @@ PDF-Ablage läuft nicht. Die App über das Startmenü starten – wartende Auftr
 Ein Ordner (z. B. ein Netzlaufwerk) war nicht verfügbar. Die PDF liegt trotzdem in allen anderen Speicherorten. Den Ordner prüfen oder in den Einstellungen ändern.
 
 **Der zusätzliche Ausdruck funktioniert nicht.**
-In den Einstellungen bei „PDF zusätzlich ausdrucken auf“ einen echten Drucker wählen. Auf einen PDF-Ablage-Drucker wird nie ausgedruckt (das ergäbe eine Endlosschleife) – ist einer davon Windows-Standarddrucker, bitte einen bestimmten Drucker auswählen.
+In den Einstellungen bei „PDF zusätzlich ausdrucken“ in jeder Zeile einen echten Drucker wählen. Kommt das Papier aus dem falschen Fach, das Fach in der Zeile fest einstellen statt „automatisch“; findet der Treiber ein eingestelltes Fach nicht mehr, wird aus dem Standardfach gedruckt und das im Protokoll vermerkt. Alle Ausdrucke klappen auch, wenn der Speicherort (z. B. Paperless) die PDF schon abgeholt hat. Auf einen PDF-Ablage-Drucker wird nie ausgedruckt (das ergäbe eine Endlosschleife) – ist einer davon Windows-Standarddrucker, bitte einen bestimmten Drucker auswählen.
 
 **Windows SmartScreen oder Microsoft Defender warnt.**
 Setup und Programm sind nicht signiert. Bei SmartScreen „Weitere Informationen“ → „Trotzdem ausführen“. Meldet Defender einen Fund, ist das ein Fehlalarm; Sie können ihn unter [microsoft.com/wdsi/filesubmission](https://www.microsoft.com/en-us/wdsi/filesubmission) melden.

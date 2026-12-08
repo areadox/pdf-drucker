@@ -10,7 +10,7 @@ use std::ptr::{null, null_mut};
 use windows_sys::Win32::Graphics::Gdi::{
     CreateDCW, DeleteDC, GetDeviceCaps, SetBrushOrgEx, SetStretchBltMode, StretchDIBits, BITMAPINFO, CCHFORMNAME,
     DEVMODEW, DIB_RGB_COLORS, DMORIENT_PORTRAIT, DM_FORMNAME, DM_IN_BUFFER, DM_ORIENTATION, DM_OUT_BUFFER,
-    DM_PAPERLENGTH, DM_PAPERSIZE, DM_PAPERWIDTH, HALFTONE, HDC,
+    DM_DEFAULTSOURCE, DM_PAPERLENGTH, DM_PAPERSIZE, DM_PAPERWIDTH, HALFTONE, HDC,
     HORZRES, LOGPIXELSX, LOGPIXELSY, PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH, SRCCOPY,
     VERTRES,
 };
@@ -92,18 +92,20 @@ impl PdfPrinter {
             .map_err(|e| anyhow!("PDF konnte nicht geöffnet werden: {e:?}"))
     }
 
-    /// Druckt alle Seiten auf `printer`. Gibt die Seitenzahl zurück.
-    pub fn print(&self, path: &Path, printer: &str, doc_name: &str) -> Result<usize> {
-        let doc = self
-            .pdfium
-            .load_pdf_from_file(path, None)
-            .map_err(|e| anyhow!("PDF konnte nicht geöffnet werden: {e:?}"))?;
-
-        let hdc = unsafe { CreateDCW(wide("WINSPOOL").as_ptr(), wide(printer).as_ptr(), null(), null()) };
-        if hdc.is_null() {
-            bail!("Drucker '{printer}' ist nicht erreichbar.");
-        }
-        let dc = Dc(hdc);
+    /// Druckt alle Seiten der PDF `data` `copies`-mal (sortiert, in einem Auftrag) auf
+    /// `printer`, aus dem Papierfach `tray` ("" = automatisch). Gibt die Seitenzahl zurück.
+    pub fn print(&self, data: &[u8], printer: &str, tray: &str, copies: u32, doc_name: &str) -> Result<usize> {
+        let doc = self.load(data)?;
+        let devmode = if tray.trim().is_empty() {
+            None
+        } else {
+            let dm = devmode_with_tray(printer, tray.trim());
+            if dm.is_none() {
+                log_warn!("Papierfach „{tray}“ bei {printer} nicht gefunden, drucke aus dem Standardfach.");
+            }
+            dm
+        };
+        let dc = create_dc(printer, devmode.as_deref())?;
 
         let caps = |i: u32| unsafe { GetDeviceCaps(dc.0, i as _) };
         let dpi = caps(LOGPIXELSX).min(caps(LOGPIXELSY)).clamp(72, MAX_DPI);
@@ -132,7 +134,8 @@ impl PdfPrinter {
         let result = (|| -> Result<usize> {
             let config = PdfRenderConfig::new().scale_page_by_factor(dpi as f32 / 72.0);
             let mut pages = 0;
-            for page in doc.pages().iter() {
+            let copies = copies.clamp(1, 9);
+            for page in (0..copies).flat_map(|_| doc.pages().iter()) {
                 let bitmap = page.render_with_config(&config).map_err(pe)?;
                 let Some(Image { w, h, px }) = to_image(&bitmap) else {
                     bail!("Seite {} konnte nicht dargestellt werden.", pages + 1);
@@ -176,7 +179,7 @@ impl PdfPrinter {
                 }
                 pages += 1;
             }
-            Ok(pages)
+            Ok(pages / copies as usize)
         })();
 
         match result {
@@ -348,9 +351,8 @@ fn create_dc(printer: &str, devmode: Option<&[u64]>) -> Result<Dc> {
     Ok(Dc(hdc))
 }
 
-/// Druckereinstellungen (DEVMODE) mit dem Papierformat `paper` im Hochformat.
-fn devmode_with_paper(printer: &str, paper: &str) -> Option<Vec<u64>> {
-    let paper_id = spooler::papers(printer).into_iter().find(|(_, n)| n == paper)?.0;
+/// Grundeinstellungen des Treibers (DEVMODE), von `edit` angepasst und vom Treiber geprüft.
+fn driver_devmode(printer: &str, edit: impl FnOnce(&mut DEVMODEW)) -> Option<Vec<u64>> {
     let p = spooler::Printer::open(printer)?;
     let name = wide(printer);
     unsafe {
@@ -363,33 +365,52 @@ fn devmode_with_paper(printer: &str, paper: &str) -> Option<Vec<u64>> {
         if DocumentPropertiesW(null_mut(), p.handle(), name.as_ptr(), dm, null(), DM_OUT_BUFFER) < 0 {
             return None;
         }
+        edit(&mut *dm);
+        if DocumentPropertiesW(null_mut(), p.handle(), name.as_ptr(), dm, dm, DM_IN_BUFFER | DM_OUT_BUFFER) < 0 {
+            return None;
+        }
+        Some(buf)
+    }
+}
+
+/// Druckereinstellungen (DEVMODE) mit dem Papierformat `paper` im Hochformat.
+fn devmode_with_paper(printer: &str, paper: &str) -> Option<Vec<u64>> {
+    let paper_id = spooler::papers(printer).into_iter().find(|(_, n)| n == paper)?.0;
+    let buf = driver_devmode(printer, |d| {
         // Die Grundeinstellungen des Treibers enthalten meist schon ein Format als Namen
         // (dmFormName) und manchmal eine eigene Größe (Länge/Breite). Viele Treiber – auch der
         // von DYMO – richten sich nach dem Namen statt nach der Nummer: Ohne ihn zu ersetzen,
         // bekäme der Drucker weiter das Standardformat und meldet bei anderer Rolle eine Störung.
-        let d = &mut *dm;
         d.dmFields &= !(DM_PAPERLENGTH | DM_PAPERWIDTH | DM_FORMNAME);
         d.dmFields |= DM_PAPERSIZE | DM_ORIENTATION;
-        d.Anonymous1.Anonymous1.dmPaperSize = paper_id as i16;
-        d.Anonymous1.Anonymous1.dmOrientation = DMORIENT_PORTRAIT as i16;
+        unsafe {
+            d.Anonymous1.Anonymous1.dmPaperSize = paper_id as i16;
+            d.Anonymous1.Anonymous1.dmOrientation = DMORIENT_PORTRAIT as i16;
+        }
         let form: Vec<u16> = paper.encode_utf16().collect();
         if form.len() < CCHFORMNAME as usize {
             d.dmFormName = [0; CCHFORMNAME as usize];
             d.dmFormName[..form.len()].copy_from_slice(&form);
             d.dmFields |= DM_FORMNAME;
         }
-        if DocumentPropertiesW(null_mut(), p.handle(), name.as_ptr(), dm, dm, DM_IN_BUFFER | DM_OUT_BUFFER) < 0 {
-            return None;
-        }
-        let d = &*dm;
-        let got = d.Anonymous1.Anonymous1.dmPaperSize as u16;
-        let end = d.dmFormName.iter().position(|&c| c == 0).unwrap_or(CCHFORMNAME as usize);
-        let got_form = String::from_utf16_lossy(&d.dmFormName[..end]);
-        if got != paper_id || (!got_form.is_empty() && got_form != paper) {
-            log_warn!("{printer}: Treiber hat das Format „{paper}“ ({paper_id}) als „{got_form}“ ({got}) übernommen.");
-        }
-        Some(buf)
+    })?;
+    let d = unsafe { &*(buf.as_ptr() as *const DEVMODEW) };
+    let got = unsafe { d.Anonymous1.Anonymous1.dmPaperSize } as u16;
+    let end = d.dmFormName.iter().position(|&c| c == 0).unwrap_or(CCHFORMNAME as usize);
+    let got_form = String::from_utf16_lossy(&d.dmFormName[..end]);
+    if got != paper_id || (!got_form.is_empty() && got_form != paper) {
+        log_warn!("{printer}: Treiber hat das Format „{paper}“ ({paper_id}) als „{got_form}“ ({got}) übernommen.");
     }
+    Some(buf)
+}
+
+/// Druckereinstellungen (DEVMODE) mit dem Papierfach `tray` (Name wie im Treiber).
+fn devmode_with_tray(printer: &str, tray: &str) -> Option<Vec<u64>> {
+    let bin = spooler::bins(printer).into_iter().find(|(_, n)| n == tray)?.0;
+    driver_devmode(printer, |d| {
+        d.dmFields |= DM_DEFAULTSOURCE;
+        unsafe { d.Anonymous1.Anonymous1.dmDefaultSource = bin as i16 };
+    })
 }
 
 pub fn write_test_pdf(path: &Path) -> Result<()> {
@@ -406,7 +427,7 @@ pub fn cmd_selftest(printer: Option<String>, result_file: Option<String>) -> Res
         let p = PdfPrinter::new()?;
         lines.push(format!("Darstellung ok: {} Seiten", p.page_count(&pdf)?));
         if let Some(printer) = &printer {
-            let n = p.print(&pdf, printer, "PDF-Ablage Selbsttest")?;
+            let n = p.print(&read_pdf(&pdf)?, printer, "", 1, "PDF-Ablage Selbsttest")?;
             lines.push(format!("Druck ok: {n} Seiten an '{printer}'"));
         }
         Ok(())
