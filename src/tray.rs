@@ -3,6 +3,7 @@
 use crate::config::{self, Config, APP_NAME, APP_VERSION};
 use crate::util::{copy_into, wide};
 use crate::watch::{Event, Events, Receiver};
+use crate::i18n::{self, t};
 use crate::{install, settings, ui, update};
 use anyhow::{bail, Result};
 use std::ptr::{null, null_mut};
@@ -44,6 +45,8 @@ const ID_LOG: usize = 32;
 const ID_UPDATE: usize = 40;
 const ID_AUTOUPDATE: usize = 41;
 const ID_QUIT: usize = 99;
+const ID_ABOUT: usize = 60;
+const ID_LANG_FIRST: usize = 50; // 50.. = Sprachen aus i18n::CHOICES
 
 struct State {
     cfg: Arc<Mutex<Config>>,
@@ -81,7 +84,7 @@ fn update_cfg(f: impl FnOnce(&mut Config)) {
         f(&mut c);
         if let Err(e) = config::save(&c) {
             log_error!("Einstellungen nicht gespeichert: {e:#}");
-            ui::message(&format!("Konnte die Einstellung nicht speichern:\n{e:#}"), true);
+            ui::message(&tr!("Konnte die Einstellung nicht speichern:\n{e:#}", "Could not save the setting:\n{e:#}"), true);
         }
     }
 }
@@ -193,36 +196,43 @@ fn show_menu(hwnd: HWND) {
         let menu = CreatePopupMenu();
         item(menu, MF_STRING | MF_GRAYED, 1, &format!("{APP_NAME} {APP_VERSION}"));
         separator(menu);
-        item(menu, MF_STRING, ID_SETTINGS, "Einstellungen …");
+        item(menu, MF_STRING, ID_SETTINGS, t("Einstellungen …", "Settings …"));
+        let open_folder = t("Zielordner öffnen", "Open target folder");
         if c.printers.len() <= 1 {
-            item(menu, MF_STRING, ID_OPEN_FIRST, "Zielordner öffnen");
+            item(menu, MF_STRING, ID_OPEN_FIRST, open_folder);
         } else {
             let sub = CreatePopupMenu();
             for (i, p) in c.printers.iter().enumerate() {
                 item(sub, MF_STRING, ID_OPEN_FIRST + i, &p.name);
             }
-            item(menu, MF_STRING | MF_POPUP, sub as usize, "Zielordner öffnen");
+            item(menu, MF_STRING | MF_POPUP, sub as usize, open_folder);
         }
         SetMenuDefaultItem(menu, ID_SETTINGS as u32, 0);
         separator(menu);
-        check(menu, ID_NOTIFY, "Benachrichtigung anzeigen", c.notify);
-        check(menu, ID_AUTOSTART, "Mit Windows starten", install::autostart_enabled());
+        check(menu, ID_NOTIFY, t("Benachrichtigung anzeigen", "Show notifications"), c.notify);
+        check(menu, ID_AUTOSTART, t("Mit Windows starten", "Start with Windows"), install::autostart_enabled());
+        let lang = CreatePopupMenu();
+        for (i, (value, label)) in i18n::CHOICES.iter().enumerate() {
+            check(lang, ID_LANG_FIRST + i, label, c.language.trim().eq_ignore_ascii_case(value));
+        }
+        item(menu, MF_STRING | MF_POPUP, lang as usize, "Sprache / Language");
         separator(menu);
-        item(menu, MF_STRING, ID_REPAIR, "Drucker prüfen / reparieren …");
-        item(menu, MF_STRING, ID_UNINSTALL, "Alle Drucker entfernen …");
-        item(menu, MF_STRING, ID_LOG, "Protokoll öffnen");
+        item(menu, MF_STRING, ID_REPAIR, t("Drucker prüfen / reparieren …", "Check / repair printers …"));
+        item(menu, MF_STRING, ID_UNINSTALL, t("Alle Drucker entfernen …", "Remove all printers …"));
+        item(menu, MF_STRING, ID_LOG, t("Protokoll öffnen", "Open log"));
+        item(menu, MF_STRING, ID_ABOUT, t("Über PDF-Ablage …", "About PDF-Ablage …"));
         separator(menu);
-        item(menu, MF_STRING, ID_UPDATE, "Nach Updates suchen …");
-        check(menu, ID_AUTOUPDATE, "Automatisch nach Updates suchen", c.auto_update_check);
+        item(menu, MF_STRING, ID_UPDATE, t("Nach Updates suchen …", "Check for updates …"));
+        check(menu, ID_AUTOUPDATE, t("Automatisch nach Updates suchen", "Check for updates automatically"), c.auto_update_check);
         separator(menu);
-        item(menu, MF_STRING, ID_QUIT, "Beenden");
+        item(menu, MF_STRING, ID_QUIT, t("Beenden", "Quit"));
 
         let mut pt = POINT { x: 0, y: 0 };
         GetCursorPos(&mut pt);
         SetForegroundWindow(hwnd);
         let cmd = TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY, pt.x, pt.y, 0, hwnd, null());
         PostMessageW(hwnd, WM_NULL, 0, 0);
-        DestroyMenu(menu); // zerstört auch das Untermenü
+        DestroyMenu(menu); // zerstört auch die Untermenüs
         cmd
     };
     if cmd > 0 {
@@ -253,9 +263,14 @@ fn handle_command(id: usize) {
         ID_SETTINGS => open_settings(),
         n if (ID_OPEN_FIRST..ID_OPEN_FIRST + config::MAX_PRINTERS).contains(&n) => open_target(n - ID_OPEN_FIRST),
         ID_NOTIFY => update_cfg(|c| c.notify = !c.notify),
+        n if (ID_LANG_FIRST..ID_LANG_FIRST + i18n::CHOICES.len()).contains(&n) => {
+            let value = i18n::CHOICES[n - ID_LANG_FIRST].0;
+            update_cfg(|c| c.language = value.to_string());
+            i18n::set(value);
+        }
         ID_AUTOSTART => {
             if let Err(e) = install::set_autostart(!install::autostart_enabled()) {
-                ui::message(&format!("Autostart konnte nicht geändert werden:\n{e:#}"), true);
+                ui::message(&tr!("Autostart konnte nicht geändert werden:\n{e:#}", "Could not change autostart:\n{e:#}"), true);
             }
         }
         ID_REPAIR => {
@@ -263,14 +278,30 @@ fn handle_command(id: usize) {
         }
         ID_UNINSTALL => {
             if ui::ask(
-                "Alle PDF-Ablage-Drucker aus Windows entfernen?\n\nDie Einstellungen und gespeicherten PDFs bleiben erhalten; \
-                 über „Drucker prüfen / reparieren …“ lassen sich die Drucker wieder anlegen.",
+                t(
+                    "Alle PDF-Ablage-Drucker aus Windows entfernen?\n\nDie Einstellungen und gespeicherten PDFs bleiben erhalten; \
+                     über „Drucker prüfen / reparieren …“ lassen sich die Drucker wieder anlegen.",
+                    "Remove all PDF-Ablage printers from Windows?\n\nYour settings and saved PDFs are kept; \
+                     “Check / repair printers …” sets the printers up again.",
+                ),
                 APP_NAME,
             ) {
                 ui::run_elevated("uninstall");
             }
         }
         ID_LOG => ui::open(&config::log_file()),
+        ID_ABOUT => ui::message(
+            &tr!(
+                "{APP_NAME} {APP_VERSION}\nCopyright (C) 2026 areadox\n\n\
+                 Freie Software unter der GNU General Public License, Version 3 oder später. \
+                 Ohne jede Gewährleistung.\n\nQuellcode und Lizenz: https://github.com/{}",
+                "{APP_NAME} {APP_VERSION}\nCopyright (C) 2026 areadox\n\n\
+                 Free software under the GNU General Public License, version 3 or later. \
+                 No warranty of any kind.\n\nSource code and license: https://github.com/{}",
+                config::GITHUB_REPO
+            ),
+            false,
+        ),
         ID_UPDATE => {
             thread::spawn(|| update_check(false));
         }
@@ -294,7 +325,13 @@ fn update_check(silent: bool) {
 
     if config::is_dev_build() {
         if !silent {
-            ui::message("Dies ist eine Entwicklungsversion – Updates gibt es nur für veröffentlichte Versionen.", false);
+            ui::message(
+                t(
+                    "Dies ist eine Entwicklungsversion – Updates gibt es nur für veröffentlichte Versionen.",
+                    "This is a development build – updates are only available for released versions.",
+                ),
+                false,
+            );
         }
         return;
     }
@@ -303,12 +340,15 @@ fn update_check(silent: bool) {
         Err(e) => {
             log_warn!("Update-Prüfung fehlgeschlagen: {e:#}");
             if !silent {
-                ui::message(&format!("Update-Prüfung fehlgeschlagen:\n{e:#}"), true);
+                ui::message(&tr!("Update-Prüfung fehlgeschlagen:\n{e:#}", "Update check failed:\n{e:#}"), true);
             }
         }
         Ok(None) => {
             if !silent {
-                ui::message(&format!("Du hast bereits die neueste Version ({APP_VERSION})."), false);
+                ui::message(
+                    &tr!("Sie haben bereits die neueste Version ({APP_VERSION}).", "You already have the latest version ({APP_VERSION})."),
+                    false,
+                );
             }
         }
         Ok(Some(info)) => {
@@ -316,20 +356,21 @@ fn update_check(silent: bool) {
             if info.notes.chars().count() > 600 {
                 notes.push('…');
             }
-            let text = format!(
-                "Version {} ist verfügbar (installiert: {APP_VERSION}).\n\n{}Jetzt herunterladen und installieren?",
-                info.version,
-                if notes.is_empty() { String::new() } else { format!("{notes}\n\n") }
+            let notes = if notes.is_empty() { String::new() } else { format!("{notes}\n\n") };
+            let text = tr!(
+                "Version {} ist verfügbar (installiert: {APP_VERSION}).\n\n{notes}Jetzt herunterladen und installieren?",
+                "Version {} is available (installed: {APP_VERSION}).\n\n{notes}Download and install now?",
+                info.version
             );
             if !ui::ask(&text, &format!("{APP_NAME} – Update")) {
                 return;
             }
-            post_notice(APP_NAME, "Update wird heruntergeladen …", false);
+            post_notice(APP_NAME, t("Update wird heruntergeladen …", "Downloading update …"), false);
             match update::download_and_run(&info, &c) {
                 Ok(()) => quit(), // Setup wartet, bis die App beendet ist
                 Err(e) => {
                     log_error!("Update fehlgeschlagen: {e:#}");
-                    ui::message(&format!("Update fehlgeschlagen:\n{e:#}"), true);
+                    ui::message(&tr!("Update fehlgeschlagen:\n{e:#}", "Update failed:\n{e:#}"), true);
                 }
             }
         }
@@ -395,7 +436,7 @@ fn create_window() -> Result<HWND> {
             null(),
         );
         if hwnd.is_null() {
-            bail!("Fenster für das Tray-Symbol konnte nicht erstellt werden.");
+            bail!("{}", t("Fenster für das Tray-Symbol konnte nicht erstellt werden.", "Could not create the window for the tray icon."));
         }
         Ok(hwnd)
     }
@@ -445,7 +486,11 @@ fn check_and_repair(manual: bool) {
         }
         last.clear();
         if manual {
-            post_notice("Drucker geprüft", "Alle PDF-Ablage-Drucker sind korrekt eingerichtet.", false);
+            post_notice(
+                t("Drucker geprüft", "Printers checked"),
+                t("Alle PDF-Ablage-Drucker sind korrekt eingerichtet.", "All PDF-Ablage printers are set up correctly."),
+                false,
+            );
         }
         return;
     }
@@ -466,9 +511,18 @@ fn check_and_repair(manual: bool) {
         return; // Testumgebung ohne Fenster: nur protokollieren
     }
     let (title, hint) = if first_setup {
-        ("Drucker einrichten", "Bitte die Administrator-Abfrage bestätigen.")
+        (
+            t("Drucker einrichten", "Setting up printers"),
+            t("Bitte die Administrator-Abfrage bestätigen.", "Please confirm the administrator prompt."),
+        )
     } else {
-        ("Drucker wird repariert", "Windows hat die Einrichtung verändert. Bitte die Administrator-Abfrage bestätigen.")
+        (
+            t("Drucker wird repariert", "Repairing printers"),
+            t(
+                "Windows hat die Einrichtung verändert. Bitte die Administrator-Abfrage bestätigen.",
+                "Windows has changed the setup. Please confirm the administrator prompt.",
+            ),
+        )
     };
     post_notice(title, &format!("{text}\n{hint}"), !first_setup);
 
@@ -476,9 +530,13 @@ fn check_and_repair(manual: bool) {
         None => {
             log_warn!("Reparatur nicht ausgeführt (Administrator-Abfrage abgelehnt oder nicht möglich).");
             post_notice(
-                "Drucker nicht repariert",
-                "Ohne Administratorrechte geht es nicht. Bis dahin speichert PDF-Ablage nicht automatisch. \
-                 Erneut versuchen: Tray-Menü → „Drucker prüfen / reparieren …“",
+                t("Drucker nicht repariert", "Printers not repaired"),
+                t(
+                    "Ohne Administratorrechte geht es nicht. Bis dahin speichert PDF-Ablage nicht automatisch. \
+                     Erneut versuchen: Tray-Menü → „Drucker prüfen / reparieren …“",
+                    "This needs administrator rights. Until then PDF-Ablage does not save automatically. \
+                     Try again: tray menu → “Check / repair printers …”",
+                ),
                 true,
             );
         }
@@ -489,13 +547,21 @@ fn check_and_repair(manual: bool) {
                 if let Ok(mut l) = LAST_PROBLEMS.lock() {
                     l.clear();
                 }
-                let done = if first_setup { "Drucker eingerichtet" } else { "Drucker repariert" };
-                post_notice(done, "PDF-Ablage speichert wieder automatisch.", false);
+                let done = if first_setup {
+                    t("Drucker eingerichtet", "Printers set up")
+                } else {
+                    t("Drucker repariert", "Printers repaired")
+                };
+                post_notice(done, t("PDF-Ablage speichert wieder automatisch.", "PDF-Ablage saves automatically again."), false);
             } else {
                 log_error!("Reparatur fehlgeschlagen (Exit {code}): {}", after.join(" | "));
                 post_notice(
-                    "Reparatur fehlgeschlagen",
-                    &format!("{}\nDetails: Tray-Menü → „Protokoll öffnen“", after.join("\n")),
+                    t("Reparatur fehlgeschlagen", "Repair failed"),
+                    &tr!(
+                        "{}\nDetails: Tray-Menü → „Protokoll öffnen“",
+                        "{}\nDetails: tray menu → “Open log”",
+                        after.join("\n")
+                    ),
                     true,
                 );
             }
@@ -525,7 +591,13 @@ pub fn run(after_update: bool) -> Result<i32> {
     if !single_instance(wait) {
         // Zweiter Start (z. B. über das Startmenü): Einstellungen der laufenden App öffnen
         if !signal_running_instance() {
-            ui::message(&format!("{APP_NAME} läuft bereits (Symbol im Infobereich der Taskleiste)."), false);
+            ui::message(
+                &tr!(
+                    "{APP_NAME} läuft bereits (Symbol im Infobereich der Taskleiste).",
+                    "{APP_NAME} is already running (icon in the notification area of the taskbar)."
+                ),
+                false,
+            );
         }
         return Ok(0);
     }
@@ -551,22 +623,28 @@ pub fn run(after_update: bool) -> Result<i32> {
             let notify = cfg.lock().map(|c| c.notify).unwrap_or(true);
             let name = |p: &std::path::Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             match e {
-                Event::Saved(p, 1) if notify => post_notice("PDF gespeichert", &name(&p), false),
-                Event::Saved(p, n) if notify => {
-                    post_notice("PDF gespeichert", &format!("{}\nin {n} Speicherorten", name(&p)), false)
-                }
+                Event::Saved(p, 1) if notify => post_notice(t("PDF gespeichert", "PDF saved"), &name(&p), false),
+                Event::Saved(p, n) if notify => post_notice(
+                    t("PDF gespeichert", "PDF saved"),
+                    &tr!("{}\nin {n} Speicherorten", "{}\nin {n} locations", name(&p)),
+                    false,
+                ),
                 // Fehler immer melden, auch wenn Benachrichtigungen aus sind
-                Event::SaveFailed(dir, err) => post_notice("Speicherort nicht erreichbar", &format!("{dir}\n{err}"), true),
+                Event::SaveFailed(dir, err) => {
+                    post_notice(t("Speicherort nicht erreichbar", "Location not reachable"), &format!("{dir}\n{err}"), true)
+                }
                 Event::Printed(p, printer) if notify => {
-                    post_notice("Ausgedruckt", &format!("{}\n→ {printer}", name(&p)), false)
+                    post_notice(t("Ausgedruckt", "Printed"), &format!("{}\n→ {printer}", name(&p)), false)
                 }
                 // Fehler immer melden, auch wenn Benachrichtigungen aus sind
                 Event::PrintFailed(p, err) => {
-                    post_notice("Drucken fehlgeschlagen", &format!("{}\n{err}", name(&p)), true)
+                    post_notice(t("Drucken fehlgeschlagen", "Printing failed"), &format!("{}\n{err}", name(&p)), true)
                 }
-                Event::LabelFailed(printer, err) => {
-                    post_notice("Versandetikett nicht startbar", &format!("{printer}\n{err}"), true)
-                }
+                Event::LabelFailed(printer, err) => post_notice(
+                    t("Versandetikett nicht startbar", "Shipping label window could not be started"),
+                    &format!("{printer}\n{err}"),
+                    true,
+                ),
                 _ => {}
             }
         })
@@ -577,7 +655,7 @@ pub fn run(after_update: bool) -> Result<i32> {
         let cfg = cfg.clone();
         thread::spawn(move || {
             if after_update {
-                post_notice(APP_NAME, &format!("Auf Version {APP_VERSION} aktualisiert."), false);
+                post_notice(APP_NAME, &tr!("Auf Version {APP_VERSION} aktualisiert.", "Updated to version {APP_VERSION}."), false);
             } else if cfg.lock().map(|c| c.auto_update_check).unwrap_or(false) && !config::is_dev_build() {
                 thread::sleep(Duration::from_secs(5)); // Start nicht ausbremsen
                 update_check(true);

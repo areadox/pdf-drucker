@@ -36,7 +36,7 @@ fn main() {
     res.set("ProductName", "PDF-Ablage");
     res.set("FileDescription", "PDF-Ablage - virtueller PDF-Drucker");
     res.set("CompanyName", "areadox");
-    res.set("LegalCopyright", "areadox");
+    res.set("LegalCopyright", "Copyright (C) 2026 areadox – GPL-3.0-or-later");
     res.set("OriginalFilename", "PDF-Ablage.exe");
     res.set("InternalName", "PDF-Ablage");
     res.set_manifest(MANIFEST);

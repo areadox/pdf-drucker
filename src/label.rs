@@ -14,6 +14,7 @@
 use crate::config::{self, PrinterConfig, APP_NAME};
 use crate::logic::{self, Image};
 use crate::pdf::{self, LabelPrinter, PdfPrinter};
+use crate::i18n::t;
 use crate::ui;
 use crate::util::wide;
 use anyhow::{bail, Context, Result};
@@ -252,7 +253,7 @@ impl Label {
         self.view_img = self.pdf.render_page(&self.data, self.page, self.view_scale as f32)?;
         let (x, y, w, h) = logic::fit_in(view.right - view.left, view.bottom - view.top, self.view_img.w, self.view_img.h);
         self.page_rect = RECT { left: view.left + x, top: view.top + y, right: view.left + x + w, bottom: view.top + y + h };
-        set_text(self.hwnd, IDC_PAGE, &format!("Seite {} / {}", self.page + 1, self.pages));
+        set_text(self.hwnd, IDC_PAGE, &tr!("Seite {} / {}", "Page {} / {}", self.page + 1, self.pages));
         unsafe {
             EnableWindow(item(self.hwnd, IDC_PREV), (self.page > 0) as i32);
             EnableWindow(item(self.hwnd, IDC_NEXT), (self.page + 1 < self.pages) as i32);
@@ -269,18 +270,26 @@ impl Label {
             set_text(
                 h,
                 IDC_HINT,
-                &format!(
+                &tr!(
                     "{} Internetmarke(n) erkannt – jede kommt auf ein eigenes Etikett. Klick auf eine Marke: aus/an.",
+                    "{} stamp(s) detected – each goes on its own label. Click a stamp: off/on.",
                     self.stamps.len()
                 ),
             );
-            set_text(h, IDOK, &format!("{selected} Internetmarke(n) drucken"));
-            set_text(h, IDC_MODE, "Stattdessen Bereich selbst wählen");
+            set_text(h, IDOK, &tr!("{selected} Internetmarke(n) drucken", "Print {selected} stamp(s)"));
+            set_text(h, IDC_MODE, t("Stattdessen Bereich selbst wählen", "Select an area myself instead"));
             set_text(h, IDC_INFO, &self.stamp_info);
         } else {
-            set_text(h, IDC_HINT, "Mit der Maus einen Rahmen um das Versandetikett ziehen. Der Bereich wird gemerkt.");
-            set_text(h, IDOK, "Etikett drucken");
-            set_text(h, IDC_MODE, "Erkannte Internetmarken drucken");
+            set_text(
+                h,
+                IDC_HINT,
+                t(
+                    "Mit der Maus einen Rahmen um das Versandetikett ziehen. Der Bereich wird gemerkt.",
+                    "Drag a frame around the shipping label with the mouse. The area is remembered.",
+                ),
+            );
+            set_text(h, IDOK, t("Etikett drucken", "Print label"));
+            set_text(h, IDC_MODE, t("Erkannte Internetmarken drucken", "Print detected stamps"));
             set_text(h, IDC_INFO, &self.printer_info);
         }
         send(h, IDC_ROTATION, CB_SETCURSEL, rotation_index(self.chosen_rotation()), 0);
@@ -444,7 +453,10 @@ impl Label {
 
     /// Nur den gewählten Bereich in Druckerauflösung darstellen und drucken.
     fn print_area(&self) -> Result<()> {
-        let area = self.mem.area.context("Bitte zuerst mit der Maus einen Rahmen um das Etikett ziehen.")?;
+        let area = self.mem.area.context(t(
+            "Bitte zuerst mit der Maus einen Rahmen um das Etikett ziehen.",
+            "Please drag a frame around the label with the mouse first.",
+        ))?;
         let (cw, ch) = self.area_points(area);
         let rot = self.rotation_for(cw, ch);
         let (cw, ch) = if rot % 180 == 90 { (ch, cw) } else { (cw, ch) };
@@ -456,7 +468,7 @@ impl Label {
         if self.mem.sharpen {
             img.sharpen(THRESHOLD);
         }
-        self.printer.print(&img, &format!("{} (Etikett)", self.doc_name))?;
+        self.printer.print(&img, &tr!("{} (Etikett)", "{} (label)", self.doc_name))?;
         log_info!("Etikett gedruckt: {} -> {}", self.path.display(), self.printer_info.replace('\n', ", "));
         Ok(())
     }
@@ -466,7 +478,7 @@ impl Label {
         let printer = self.active_printer();
         let wanted: Vec<&Stamp> = self.stamps.iter().filter(|s| s.on).collect();
         if wanted.is_empty() {
-            bail!("Es ist keine Internetmarke gewählt. Klick auf eine Marke wählt sie an.");
+            bail!("{}", t("Es ist keine Internetmarke gewählt. Klick auf eine Marke wählt sie an.", "No stamp is selected. Click a stamp to select it."));
         }
         let native = printer.dpi_x.max(printer.dpi_y) as f64 / 72.0;
         let scale = native.min(MAX_PRINT_SCALE);
@@ -485,7 +497,7 @@ impl Label {
                 imgs.push(img);
             }
         }
-        printer.print_pages(&imgs, scale == native, &format!("{} (Internetmarken)", self.doc_name))?;
+        printer.print_pages(&imgs, scale == native, &tr!("{} (Internetmarken)", "{} (stamps)", self.doc_name))?;
         log_info!("{} Internetmarke(n) gedruckt: {} -> {}", imgs.len(), self.path.display(), self.stamp_info.replace('\n', ", "));
         Ok(imgs.len())
     }
@@ -531,7 +543,7 @@ fn on_command(hwnd: HWND, id: i32, code: u32) {
             });
         }
         (IDOK, _) => {
-            set_text(hwnd, IDC_STATUS, "Wird gedruckt …");
+            set_text(hwnd, IDC_STATUS, t("Wird gedruckt …", "Printing …"));
             let result = with(|st| {
                 let r = if st.stamp_mode { st.print_stamps().map(|_| ()) } else { st.print_area() };
                 if r.is_ok() {
@@ -545,7 +557,7 @@ fn on_command(hwnd: HWND, id: i32, code: u32) {
                 },
                 Some(Err(e)) => {
                     set_text(hwnd, IDC_STATUS, "");
-                    ui::message(&format!("Es wurde nichts gedruckt:\n{e:#}"), true);
+                    ui::message(&tr!("Es wurde nichts gedruckt:\n{e:#}", "Nothing was printed:\n{e:#}"), true);
                 }
                 None => {}
             }
@@ -665,18 +677,30 @@ fn find_printer(id: Option<u8>) -> Result<PrinterConfig> {
     };
     let Some(p) = p.filter(|p| p.label) else {
         bail!(
-            "Es ist kein Drucker mit Versandetikett eingerichtet.\n\n\
-             In den Einstellungen bei einem Drucker „Versandetikett“ einschalten und einen Etikettendrucker wählen."
+            "{}",
+            t(
+                "Es ist kein Drucker mit Versandetikett eingerichtet.\n\n\
+                 In den Einstellungen bei einem Drucker „Versandetikett“ einschalten und einen Etikettendrucker wählen.",
+                "No printer with shipping label is set up.\n\n\
+                 In the settings, turn on “Shipping label” for a printer and choose a label printer.",
+            )
         );
     };
     if p.label_printer.trim().is_empty() {
-        bail!("Bei „{}“ ist kein Etikettendrucker gewählt (Einstellungen → Versandetikett).", p.name);
+        bail!(
+            "{}",
+            tr!(
+                "Bei „{}“ ist kein Etikettendrucker gewählt (Einstellungen → Versandetikett).",
+                "No label printer is chosen for “{}” (settings → shipping label).",
+                p.name
+            )
+        );
     }
     Ok(p)
 }
 
 fn printer_info(printer: &str, paper: &str) -> String {
-    let format = if paper.trim().is_empty() { "Standardformat" } else { paper };
+    let format = if paper.trim().is_empty() { t("Standardformat", "Default size") } else { paper };
     format!("{printer}\n{format}")
 }
 
@@ -684,13 +708,13 @@ fn printer_info(printer: &str, paper: &str) -> String {
 pub fn run(file: &str, printer_id: Option<u8>) -> Result<i32> {
     let path = PathBuf::from(file);
     if !path.is_file() {
-        bail!("PDF nicht gefunden: {}", path.display());
+        bail!("{}", tr!("PDF nicht gefunden: {}", "PDF not found: {}", path.display()));
     }
     let p = find_printer(printer_id)?;
     let pdf = PdfPrinter::new()?;
     let data = pdf::read_pdf(&path)?;
     let printer = LabelPrinter::open(&p.label_printer, &p.label_paper)
-        .with_context(|| format!("Etikettendrucker „{}“", p.label_printer))?;
+        .with_context(|| tr!("Etikettendrucker „{}“", "Label printer “{}”", p.label_printer))?;
 
     // Internetmarken erkennen; dann gleich den Drucker mit dem Briefmarken-Format öffnen
     let ((_, _), pages) = pdf.page_size(&data, 0)?;
@@ -702,7 +726,7 @@ pub fn run(file: &str, printer_id: Option<u8>) -> Result<i32> {
         log_info!("{} Internetmarke(n) erkannt in {}", stamps.len(), path.display());
         Some(
             LabelPrinter::open(&p.label_printer, &stamp_paper)
-                .with_context(|| format!("Etikettendrucker „{}“", p.label_printer))?,
+                .with_context(|| tr!("Etikettendrucker „{}“", "Label printer “{}”", p.label_printer))?,
         )
     };
     let first_stamp_page = stamps.first().map_or(0, |s| s.page);
@@ -782,12 +806,12 @@ fn open_window(mut st: Label, p: &PrinterConfig) -> Result<()> {
         let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
         let x = ((GetSystemMetrics(SM_CXSCREEN) - w) / 2).max(0);
         let y = ((GetSystemMetrics(SM_CYSCREEN) - h) / 2).max(0);
-        let title = wide(&format!("{APP_NAME} – Versandetikett drucken ({})", p.name));
+        let title = wide(&tr!("{APP_NAME} – Versandetikett drucken ({})", "{APP_NAME} – Print shipping label ({})", p.name));
         let hwnd =
             CreateWindowExW(0, class.as_ptr(), title.as_ptr(), style, x, y, w, h, null_mut(), null_mut(), hinst, null());
         if hwnd.is_null() {
             DeleteObject(st.font as _);
-            bail!("Das Etikett-Fenster konnte nicht erstellt werden.");
+            bail!("{}", t("Das Etikett-Fenster konnte nicht erstellt werden.", "The label window could not be created."));
         }
         st.hwnd = hwnd;
 
@@ -816,20 +840,20 @@ fn open_window(mut st: Label, p: &PrinterConfig) -> Result<()> {
         ctl("STATIC", "", 0, (658, 16, 80, 20), IDC_PAGE);
         ctl("BUTTON", "▶", WS_TABSTOP, (744, 10, 32, 28), IDC_NEXT);
 
-        ctl("STATIC", "Etikett-Vorschau", 0, (PANEL_X, 12, PANEL_W, 20), IDC_LABEL);
+        ctl("STATIC", t("Etikett-Vorschau", "Label preview"), 0, (PANEL_X, 12, PANEL_W, 20), IDC_LABEL);
         ctl("STATIC", "", 0, (PANEL_X, 466, PANEL_W, 40), IDC_INFO);
-        ctl("STATIC", "Drehung:", 0, (PANEL_X, 518, 64, 20), IDC_LABEL);
+        ctl("STATIC", t("Drehung:", "Rotation:"), 0, (PANEL_X, 518, 64, 20), IDC_LABEL);
         ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, (PANEL_X + 68, 514, 150, 200), IDC_ROTATION);
-        ctl("BUTTON", "Schwarz/Weiß schärfen (Barcode)", WS_TABSTOP | BS_AUTOCHECKBOX, (PANEL_X, 548, PANEL_W, 22), IDC_SHARPEN);
+        ctl("BUTTON", t("Schwarz/Weiß schärfen (Barcode)", "Sharpen black/white (barcode)"), WS_TABSTOP | BS_AUTOCHECKBOX, (PANEL_X, 548, PANEL_W, 22), IDC_SHARPEN);
         ctl("BUTTON", "", WS_TABSTOP | BS_DEFPUSHBUTTON, (PANEL_X, 588, PANEL_W, 42), IDOK);
         ctl("BUTTON", "", WS_TABSTOP, (PANEL_X, 638, PANEL_W, 28), IDC_MODE);
-        ctl("BUTTON", "Schließen", WS_TABSTOP, (PANEL_X, 674, PANEL_W, 28), IDCANCEL);
+        ctl("BUTTON", t("Schließen", "Close"), WS_TABSTOP, (PANEL_X, 674, PANEL_W, 28), IDCANCEL);
         ctl("STATIC", "", 0, (PANEL_X, 712, PANEL_W, 56), IDC_STATUS);
         if st.stamps.is_empty() {
             ShowWindow(item(hwnd, IDC_MODE), SW_HIDE);
         }
 
-        for r in ROTATIONS {
+        for r in ROTATIONS.iter().enumerate().map(|(i, r)| if i == 0 { t("Automatisch", "Automatic") } else { *r }) {
             let w = wide(r);
             SendMessageW(item(hwnd, IDC_ROTATION), CB_ADDSTRING, 0, w.as_ptr() as LPARAM);
         }

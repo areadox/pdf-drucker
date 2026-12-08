@@ -185,6 +185,8 @@ pub struct Config {
     #[serde(default)]
     pub printers: Vec<PrinterConfig>,
     pub notify: bool,
+    /// Sprache der Oberfläche: "" = wie Windows, "de", "en"
+    pub language: String,
     pub auto_update_check: bool,
     /// Autostart wurde einmalig als Standard eingeschaltet (danach gilt die Menü-Einstellung)
     pub autostart_default_applied: bool,
@@ -211,6 +213,7 @@ impl Default for Config {
         Self {
             printers: Vec::new(),
             notify: true,
+            language: String::new(),
             auto_update_check: true,
             autostart_default_applied: false,
             github_token: String::new(),
@@ -306,6 +309,7 @@ pub fn load() -> Config {
         Err(_) => Config::default(),
     };
     cfg.normalize();
+    crate::i18n::set(&cfg.language);
     cfg
 }
 
@@ -319,13 +323,17 @@ pub fn save(cfg: &Config) -> Result<()> {
 pub fn validate_printer_name(name: &str) -> Result<(), String> {
     let n = name.trim();
     if n.is_empty() {
-        return Err("Der Druckername darf nicht leer sein.".into());
+        return Err(crate::i18n::t("Der Druckername darf nicht leer sein.", "The printer name must not be empty.").into());
     }
     if n.chars().count() > 200 {
-        return Err("Der Druckername ist zu lang (höchstens 200 Zeichen).".into());
+        return Err(crate::i18n::t(
+            "Der Druckername ist zu lang (höchstens 200 Zeichen).",
+            "The printer name is too long (at most 200 characters).",
+        )
+        .into());
     }
     if n.contains(['\\', ',', '!']) {
-        return Err(format!("„{n}“: Druckernamen dürfen kein \\ , oder ! enthalten."));
+        return Err(tr!("„{n}“: Druckernamen dürfen kein \\ , oder ! enthalten.", "“{n}”: printer names must not contain \\ , or !."));
     }
     Ok(())
 }

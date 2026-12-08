@@ -1,10 +1,14 @@
 # PDF-Ablage
 
+*Deutsch · [English](README.en.md)*
+
 **Ein Zweck, keine Werbung, keine Bündel-Software – funktioniert einfach.**
 
 PDF-Ablage ist ein virtueller PDF-Drucker für Windows. Alles, was Sie auf den Drucker **„PDF-Ablage“** drucken, landet ohne Nachfrage als PDF in einem festen Ordner – benannt nach Datum, Uhrzeit und Dokument, z. B. `2026-11-15_09-41-07_Rechnung 4711.pdf`.
 
 Warum es PDF-Ablage gibt: Viele PDF-Drucker sind heute große Pakete mit Editor, Konverter, Werbung oder Zusatzangeboten. PDF-Ablage macht nur eine Sache – Ausdrucke zuverlässig als PDF ablegen. Das Setup ist rund 6 MB groß, enthält keine weiteren Programme, zeigt keine Werbung und sendet keine Daten (keine Telemetrie; ins Internet geht die App nur für die Update-Prüfung bei GitHub, die Sie abschalten können). Und weil ein PDF-Drucker, der nach einem Windows-Update plötzlich wieder einen Speichern-Dialog zeigt, im Alltag schlimmer ist als gar keiner, prüft PDF-Ablage seine Einrichtung regelmäßig selbst und repariert sie.
+
+PDF-Ablage ist **freie Software** unter der GNU General Public License (siehe [Lizenz](#lizenz)) und spricht **Deutsch und Englisch** – standardmäßig in der Sprache von Windows.
 
 ## Vergleich
 
@@ -66,7 +70,9 @@ Sie können **bis zu fünf PDF-Drucker** einrichten, jeder mit eigenem Namen, ei
 - Mit Windows starten
 - **Drucker prüfen / reparieren …**
 - Alle Drucker entfernen …
+- **Sprache / Language:** Automatisch (wie Windows), Deutsch oder English – gilt sofort für Menü, Meldungen und alle danach geöffneten Fenster
 - Protokoll öffnen
+- Über PDF-Ablage … (Version, Lizenz, Quellcode)
 - Nach Updates suchen … / Automatisch nach Updates suchen
 
 ### Einstellungsdatei
@@ -77,6 +83,7 @@ Sie können **bis zu fünf PDF-Drucker** einrichten, jeder mit eigenem Namen, ei
 |---|---|
 | `printers` | Liste der PDF-Drucker (1 bis 5), siehe unten |
 | `notify` | Benachrichtigung nach dem Speichern anzeigen (Fehler werden immer gemeldet) |
+| `language` | Sprache der Oberfläche: leer = wie Windows, `de` oder `en` (das Protokoll bleibt immer Deutsch) |
 | `auto_update_check` | beim Start nach Updates suchen |
 | `autostart_default_applied` | Autostart wurde einmalig als Standard eingeschaltet (intern) |
 | `github_token` | Lese-Token, nur bei privatem Repo nötig |
@@ -141,7 +148,7 @@ Standard: `{datum}_{uhrzeit}_{titel}.pdf` → `2026-11-15_09-41-07_Rechnung 4711
 | `{uhrzeit}` | Uhrzeit (Stunden-Minuten-Sekunden) | `09-41-07` |
 | `{programm}` | Programm, aus dem gedruckt wurde | `Word`, `Excel`, `Edge`, `Faktura` |
 
-- Groß-/Kleinschreibung der Platzhalter ist egal. `{zeit}` aus älteren Versionen funktioniert weiterhin wie `{uhrzeit}`.
+- Groß-/Kleinschreibung der Platzhalter ist egal. `{zeit}` aus älteren Versionen funktioniert weiterhin wie `{uhrzeit}`. Die englischen Namen `{title}`, `{date}`, `{time}` und `{program}` gehen genauso.
 - Die Endung `.pdf` dürfen Sie in die Vorlage schreiben oder weglassen – sie wird immer genau einmal angehängt.
 - Ein unbekannter Platzhalter (z. B. Tippfehler `{tittel}`) wird beim Speichern der Einstellungen gemeldet.
 - **`{programm}`** wird aus dem Dokumentnamen erkannt (Word, Excel, PowerPoint) und sonst aus dem Programmfenster, das beim Drucken im Vordergrund war. Das trifft fast immer; druckt ein Programm aber im Hintergrund, während Sie in einem anderen Fenster arbeiten, steht dort das andere Programm. Lässt sich nichts erkennen, entfällt der Platzhalter samt Trennzeichen: `{datum}_{programm}_{titel}` ergibt dann `2026-11-15_Angebot`.
@@ -226,7 +233,7 @@ Im Protokoll: Tray-Menü → „Protokoll öffnen“ bzw. `C:\ProgramData\PDFDru
 
 Die App prüft beim Start (und über **„Nach Updates suchen …“** im Menü), ob unter [Releases](../../releases) eine neuere Version liegt. Auf Nachfrage lädt sie das neue Setup, installiert es still im Hintergrund und startet neu. Die automatische Prüfung lässt sich im Tray-Menü abschalten.
 
-- Solange das Repo **privat** ist, braucht die App einen GitHub-Token: [Fine-grained Token](https://github.com/settings/personal-access-tokens/new) nur für dieses Repo mit **Contents: Read-only** anlegen und in `config.json` bei `github_token` eintragen.
+- Nur falls das Repo **privat** ist, braucht die App einen GitHub-Token: [Fine-grained Token](https://github.com/settings/personal-access-tokens/new) nur für dieses Repo mit **Contents: Read-only** anlegen und in `config.json` bei `github_token` eintragen.
 
 **Neue Version veröffentlichen:** unter [Actions → EXE bauen](../../actions/workflows/build.yml) auf **„Run workflow“** klicken, Version eintragen (z. B. `2.4.0`) und starten. Der Build testet die App auf Windows (alte Einstellungen übernehmen, drei Drucker einrichten, 10 Dokumente gleichzeitig auf alle drei drucken und Ordner, Dateinamen und Vorlagen prüfen, Ablage in drei Speicherorten und Verhalten bei einem nicht erreichbaren Speicherort prüfen, zusätzlichen Ausdruck prüfen, Drucker umbenennen und entfernen, **Selbstreparatur bei verbogenem Anschluss, gelöschtem Drucker, fremdem Treiber und fehlendem Anschluss**, Drucken ohne laufende App, Tray-App und Einstellungsfenster starten), setzt die Versionsnummer und legt ein Release mit dem Setup an. Alternativ einen Git-Tag `v2.4.0` pushen.
 
@@ -234,6 +241,7 @@ Die App prüft beim Start (und über **„Nach Updates suchen …“** im Menü)
 
 ```
 PDF-Ablage.exe                          Tray-App starten (läuft sie schon: Einstellungen öffnen)
+PDF-Ablage.exe help                     Hilfe (in der eingestellten Sprache; englische Befehlsnamen gehen ebenso)
 PDF-Ablage.exe einstellungen            Einstellungsfenster öffnen
 PDF-Ablage.exe pruefen                  Drucker, Anschluss und Treiber prüfen (Exit-Code 1 bei Problemen)
 PDF-Ablage.exe reparieren               Probleme beheben (Administrator, ohne Fenster, Ergebnis im Protokoll)
@@ -253,7 +261,8 @@ PDF-Ablage.exe version
 
 | Datei | Inhalt |
 |---|---|
-| `src/main.rs` | Befehle der Kommandozeile |
+| `src/main.rs` | Befehle der Kommandozeile (deutsche und englische Befehlsnamen) |
+| `src/i18n.rs` | Sprache der Oberfläche (Deutsch/Englisch) |
 | `src/tray.rs` | Tray-Symbol, Menü, Benachrichtigungen, regelmäßige Druckerprüfung und Selbstreparatur |
 | `src/settings.rs` | Einstellungsfenster |
 | `src/config.rs` | Einstellungen (bis zu 5 Drucker), Übernahme alter Einstellungen (mit Tests) |
@@ -268,6 +277,14 @@ PDF-Ablage.exe version
 | `installer/pdf-ablage.iss` | Inno-Setup-Installer |
 | `scripts/drucker-defekt-simulieren.ps1` | kaputten Drucker simulieren, Selbstreparatur testen |
 | `docs/website-text.md` | Text für areadox.de (Deutsch/Englisch) |
+| `README.en.md` | englische Anleitung |
+| `LICENSE` | GNU General Public License v3 |
+
+## Lizenz
+
+Copyright (C) 2026 areadox
+
+PDF-Ablage ist freie Software: Sie dürfen es unter den Bedingungen der **GNU General Public License, Version 3** oder (nach Ihrer Wahl) jeder späteren Version weitergeben und verändern – auch gewerblich. Wer eine veränderte Version weitergibt, muss deren Quellcode ebenfalls unter der GPL offenlegen. PDF-Ablage wird ohne jede Gewährleistung bereitgestellt. Den vollständigen Text finden Sie in [LICENSE](LICENSE); er liegt auch dem Setup bei.
 
 ## Hinweise
 

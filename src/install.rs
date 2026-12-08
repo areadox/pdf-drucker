@@ -5,6 +5,7 @@
 //! Einstellungen stehen. Dafür sind Administratorrechte nötig.
 
 use crate::config::{self, Config, APP_NAME};
+use crate::i18n::t;
 use crate::{logic, spooler, ui};
 use anyhow::{anyhow, bail, Result};
 use std::os::windows::process::CommandExt;
@@ -92,7 +93,7 @@ pub fn sync_printers(cfg: &Config) -> Result<String> {
     for p in &cfg.printers {
         config::validate_printer_name(&p.name).map_err(|e| anyhow!(e))?;
         if names.iter().any(|n| n.eq_ignore_ascii_case(&p.name)) {
-            bail!("Der Name „{}“ ist doppelt vergeben.", p.name);
+            bail!("{}", tr!("Der Name „{}“ ist doppelt vergeben.", "The name “{}” is used twice.", p.name));
         }
         names.push(p.name.clone());
     }
@@ -164,7 +165,7 @@ foreach ($pt in @(Get-PrinterPort | Where-Object {{ IsOur $_.Name }})) {{
 
     let (ok, text) = powershell(&script)?;
     if !ok {
-        bail!("Fehler beim Einrichten der Drucker:\n{text}");
+        bail!("{}", tr!("Fehler beim Einrichten der Drucker:\n{text}", "Error setting up the printers:\n{text}"));
     }
     // Eingerichtete Namen merken (zum Erkennen späterer Umbenennungen)
     let mut done = cfg.clone();
@@ -174,13 +175,13 @@ foreach ($pt in @(Get-PrinterPort | Where-Object {{ IsOur $_.Name }})) {{
     config::save(&done)?;
     let list: Vec<String> = cfg.printers.iter().map(|p| format!("• {} → {}", p.name, p.all_dirs().join(" + "))).collect();
     log_info!("Drucker abgeglichen: {}", list.join("; "));
-    Ok(format!("Drucker eingerichtet:\n{}", list.join("\n")))
+    Ok(tr!("Drucker eingerichtet:\n{}", "Printers set up:\n{}", list.join("\n")))
 }
 
 /// Befehl "install": ersten Drucker einrichten (optional mit Name/Ordner) und abgleichen.
 pub fn cmd_install(name: Option<String>, folder: Option<String>) -> Result<i32> {
     if !ui::is_admin() {
-        ui::message("Bitte als Administrator ausführen.", true);
+        ui::message(t("Bitte als Administrator ausführen.", "Please run as administrator."), true);
         return Ok(1);
     }
     let mut cfg = config::load();
@@ -199,7 +200,7 @@ pub fn cmd_install(name: Option<String>, folder: Option<String>) -> Result<i32> 
 /// Befehl "sync": alle Drucker gemäß Einstellungen einrichten.
 pub fn cmd_sync() -> Result<i32> {
     if !ui::is_admin() {
-        ui::message("Bitte als Administrator ausführen.", true);
+        ui::message(t("Bitte als Administrator ausführen.", "Please run as administrator."), true);
         return Ok(1);
     }
     ui::message(&sync_printers(&config::load())?, false);
@@ -211,11 +212,11 @@ pub fn cmd_sync() -> Result<i32> {
 pub fn cmd_check() -> Result<i32> {
     let problems = windows_problems(&config::load());
     if problems.is_empty() {
-        ui::message("Alle PDF-Ablage-Drucker sind korrekt eingerichtet.", false);
+        ui::message(t("Alle PDF-Ablage-Drucker sind korrekt eingerichtet.", "All PDF-Ablage printers are set up correctly."), false);
         return Ok(0);
     }
     log_warn!("Druckerprüfung: {}", problems.join(" | "));
-    ui::message(&format!("Probleme gefunden:\n{}", problems.join("\n")), true);
+    ui::message(&tr!("Probleme gefunden:\n{}", "Problems found:\n{}", problems.join("\n")), true);
     Ok(1)
 }
 
@@ -249,7 +250,7 @@ pub fn cmd_repair() -> Result<i32> {
 
 pub fn cmd_uninstall() -> Result<i32> {
     if !ui::is_admin() {
-        ui::message("Bitte als Administrator ausführen.", true);
+        ui::message(t("Bitte als Administrator ausführen.", "Please run as administrator."), true);
         return Ok(1);
     }
     let mut script = ps_is_our();
@@ -264,10 +265,10 @@ if ($rest.Count -gt 0) { throw "Nicht entfernt: $($rest.Name -join ', ')" }
     let (ok, text) = powershell(&script)?;
     let _ = set_autostart(false);
     if !ok {
-        bail!("Drucker konnten nicht entfernt werden.\n{text}");
+        bail!("{}", tr!("Drucker konnten nicht entfernt werden.\n{text}", "Printers could not be removed.\n{text}"));
     }
     log_info!("Alle PDF-Ablage-Drucker entfernt");
-    ui::message("Alle PDF-Ablage-Drucker wurden entfernt.", false);
+    ui::message(t("Alle PDF-Ablage-Drucker wurden entfernt.", "All PDF-Ablage printers were removed."), false);
     Ok(0)
 }
 

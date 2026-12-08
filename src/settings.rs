@@ -3,6 +3,7 @@
 //! Läuft im Haupt-Thread der Tray-App (oder eigenständig über den Befehl "einstellungen").
 
 use crate::config::{self, Config, PrintOut, PrinterConfig, APP_NAME, MAX_DIRS, MAX_PRINTERS, MAX_PRINTS};
+use crate::i18n::t;
 use crate::util::wide;
 use crate::{install, logic, spooler, ui};
 use std::cell::RefCell;
@@ -205,7 +206,7 @@ impl Settings {
             trays.push(wanted.to_string());
         }
         send(h, id, CB_RESETCONTENT, 0, 0);
-        let auto = wide("Fach: automatisch");
+        let auto = wide(t("Fach: automatisch", "Tray: automatic"));
         send(h, id, CB_ADDSTRING, 0, auto.as_ptr() as LPARAM);
         for t in &trays {
             let w = wide(t);
@@ -227,11 +228,12 @@ impl Settings {
             let row = i as i32;
             let out = prints.get(i);
             send(h, IDC_ROW_PRN + row, CB_RESETCONTENT, 0, 0);
-            for t in ["– kein Ausdruck –".to_string(), format!("Windows-Standarddrucker ({default})")]
-                .iter()
-                .chain(self.targets.iter())
-            {
-                let w = wide(t);
+            let first = [
+                t("– kein Ausdruck –", "– no printout –").to_string(),
+                tr!("Windows-Standarddrucker ({default})", "Windows default printer ({default})"),
+            ];
+            for name in first.iter().chain(self.targets.iter()) {
+                let w = wide(name);
                 send(h, IDC_ROW_PRN + row, CB_ADDSTRING, 0, w.as_ptr() as LPARAM);
             }
             let sel = match out {
@@ -278,8 +280,8 @@ impl Settings {
             }
         }
         for (id, first, want) in [
-            (IDC_LABEL_PAPER, "Standardformat des Druckers", wanted),
-            (IDC_STAMP_PAPER, "wie Paketschein", wanted_stamp),
+            (IDC_LABEL_PAPER, t("Standardformat des Druckers", "Printer's default size"), wanted),
+            (IDC_STAMP_PAPER, t("wie Paketschein", "same as shipping label"), wanted_stamp),
         ] {
             send(h, id, CB_RESETCONTENT, 0, 0);
             let first = wide(first);
@@ -362,7 +364,7 @@ impl Settings {
         let h = self.hwnd;
         send(h, IDC_LIST, LB_RESETCONTENT, 0, 0);
         for p in &self.working {
-            let label = wide(if p.name.is_empty() { "(ohne Namen)" } else { &p.name });
+            let label = wide(if p.name.is_empty() { t("(ohne Namen)", "(no name)") } else { &p.name });
             send(h, IDC_LIST, LB_ADDSTRING, 0, label.as_ptr() as LPARAM);
         }
         send(h, IDC_LIST, LB_SETCURSEL, self.current, 0);
@@ -375,7 +377,7 @@ impl Settings {
         let h = self.hwnd;
         send(h, IDC_DIRS, LB_RESETCONTENT, 0, 0);
         for (i, d) in self.dirs.iter().enumerate() {
-            let label = if i == 0 { format!("{d}   (Hauptordner)") } else { d.clone() };
+            let label = if i == 0 { tr!("{d}   (Hauptordner)", "{d}   (main folder)") } else { d.clone() };
             let w = wide(&label);
             send(h, IDC_DIRS, LB_ADDSTRING, 0, w.as_ptr() as LPARAM);
         }
@@ -405,7 +407,10 @@ impl Settings {
             // Versandetikett-Drucker: Name, Dateiname, Etikettendrucker und Format vorschlagen
             let taken = |name: &str| self.working.iter().any(|w| w.name.eq_ignore_ascii_case(name));
             p.name = (1..=MAX_PRINTERS + 1)
-                .map(|i| if i == 1 { "DHL-Etikett".to_string() } else { format!("DHL-Etikett {i}") })
+                .map(|i| {
+                    let base = t("DHL-Etikett", "DHL label");
+                    if i == 1 { base.to_string() } else { format!("{base} {i}") }
+                })
                 .find(|n| !taken(n))
                 .unwrap_or_else(|| p.name.clone());
             p.filename_pattern = "{datum}_{uhrzeit}_DHL_{titel}.pdf".into();
@@ -446,36 +451,53 @@ fn validate(working: &[PrinterConfig], saved: &Config) -> Result<(), String> {
     for p in working {
         config::validate_printer_name(&p.name)?;
         if names.iter().any(|n| n.eq_ignore_ascii_case(&p.name)) {
-            return Err(format!("Der Name „{}“ ist doppelt vergeben.", p.name));
+            return Err(tr!("Der Name „{}“ ist doppelt vergeben.", "The name “{}” is used twice.", p.name));
         }
         names.push(&p.name);
         if p.all_dirs().is_empty() {
-            return Err(format!("Bitte für „{}“ mindestens einen Speicherort angeben.", p.name));
+            return Err(tr!("Bitte für „{}“ mindestens einen Speicherort angeben.", "Please enter at least one location for “{}”.", p.name));
         }
         if let Some(msg) = logic::pattern_problem(&p.filename_pattern) {
-            return Err(format!("„{}“: {msg}", p.name));
+            return Err(tr!("„{}“: {msg}", "“{}”: {msg}", p.name));
         }
         if p.print_after_save && p.prints.is_empty() {
-            return Err(format!("„{}“: Bitte mindestens einen Drucker für den Ausdruck wählen.", p.name));
+            return Err(tr!(
+                "„{}“: Bitte mindestens einen Drucker für den Ausdruck wählen.",
+                "“{}”: Please choose at least one printer for the printout.",
+                p.name
+            ));
         }
         if p.label && p.label_printer.trim().is_empty() {
-            return Err(format!("„{}“: Bitte für das Versandetikett einen Etikettendrucker wählen.", p.name));
+            return Err(tr!(
+                "„{}“: Bitte für das Versandetikett einen Etikettendrucker wählen.",
+                "“{}”: Please choose a label printer for the shipping label.",
+                p.name
+            ));
         }
         // Name darf nicht zu einem fremden Drucker gehören
         if let Some(port) = spooler::port_name(&p.name) {
             if !config::is_our_port(&port) && !saved.is_own_printer(&p.name) {
-                return Err(format!("Der Name „{}“ gehört bereits zu einem anderen Drucker.", p.name));
+                return Err(tr!(
+                    "Der Name „{}“ gehört bereits zu einem anderen Drucker.",
+                    "The name “{}” already belongs to another printer.",
+                    p.name
+                ));
             }
         }
     }
     for p in working {
         let own = |name: &str| working.iter().any(|o| o.name.eq_ignore_ascii_case(name));
         if p.label && own(&p.label_printer) {
-            return Err(format!("„{}“: Der Etikettendrucker darf kein PDF-Ablage-Drucker sein.", p.name));
+            return Err(tr!(
+                "„{}“: Der Etikettendrucker darf kein PDF-Ablage-Drucker sein.",
+                "“{}”: The label printer must not be a PDF-Ablage printer.",
+                p.name
+            ));
         }
         if p.print_after_save && p.prints.iter().any(|o| own(&o.printer)) {
-            return Err(format!(
+            return Err(tr!(
                 "„{}“ kann nicht auf einen PDF-Ablage-Drucker ausdrucken (Endlosschleife).",
+                "“{}” cannot print to a PDF-Ablage printer (endless loop).",
                 p.name
             ));
         }
@@ -498,7 +520,7 @@ fn save() {
     let mut new = old.clone();
     new.printers = working;
     if let Err(e) = config::save(&new) {
-        ui::message(&format!("Einstellungen konnten nicht gespeichert werden:\n{e:#}"), true);
+        ui::message(&tr!("Einstellungen konnten nicht gespeichert werden:\n{e:#}", "Settings could not be saved:\n{e:#}"), true);
         return;
     }
     if let Ok(mut c) = cfg.lock() {
@@ -512,13 +534,17 @@ fn save() {
     let pairs = |c: &Config| c.printers.iter().map(|p| (p.id, p.name.to_lowercase())).collect::<Vec<_>>();
     let needs_sync = pairs(&old) != pairs(&new) || !install::windows_problems(&new).is_empty();
     let status = if !needs_sync {
-        "Gespeichert."
+        t("Gespeichert.", "Saved.")
     } else if ui::run_elevated("sync") {
         install::note_sync_started();
-        "Gespeichert. Die Drucker werden jetzt in Windows eingerichtet …"
+        t("Gespeichert. Die Drucker werden jetzt in Windows eingerichtet …", "Saved. The printers are now being set up in Windows …")
     } else {
-        "Gespeichert, aber noch nicht in Windows übernommen (Administratorrechte nötig). \
-         Nachholen über „Drucker prüfen / reparieren …“ im Tray-Menü."
+        t(
+            "Gespeichert, aber noch nicht in Windows übernommen (Administratorrechte nötig). \
+             Nachholen über „Drucker prüfen / reparieren …“ im Tray-Menü.",
+            "Saved, but not yet applied in Windows (administrator rights needed). \
+             Do it later via “Check / repair printers …” in the tray menu.",
+        )
     };
     set_text(hwnd, IDC_STATUS, status);
     with(|st| st.refresh());
@@ -526,7 +552,7 @@ fn save() {
 
 fn pick_folder(start: &str) -> Option<String> {
     rfd::FileDialog::new()
-        .set_title("Speicherort für PDFs wählen")
+        .set_title(t("Speicherort für PDFs wählen", "Choose a location for PDFs"))
         .set_directory(start)
         .pick_folder()
         .map(|f| f.to_string_lossy().into_owned())
@@ -548,7 +574,7 @@ fn edit_dir(index: Option<usize>) {
     // Dialog außerhalb des Fensterzustands öffnen (er hat eine eigene Nachrichtenschleife)
     let Some(folder) = pick_folder(&start) else { return };
     if others.iter().any(|d| config::same_dir(d, &folder)) {
-        ui::message(&format!("„{folder}“ ist bereits ein Speicherort dieses Druckers."), true);
+        ui::message(&tr!("„{folder}“ ist bereits ein Speicherort dieses Druckers.", "“{folder}” is already a location of this printer."), true);
         return;
     }
     with(|st| {
@@ -588,7 +614,7 @@ fn close(hwnd: HWND) {
         st.working != saved
     })
     .unwrap_or(false);
-    if dirty && !ui::ask("Die Änderungen wurden noch nicht gespeichert.\n\nTrotzdem schließen?", APP_NAME) {
+    if dirty && !ui::ask(t("Die Änderungen wurden noch nicht gespeichert.\n\nTrotzdem schließen?", "The changes have not been saved yet.\n\nClose anyway?"), APP_NAME) {
         return;
     }
     unsafe { DestroyWindow(hwnd) };
@@ -611,11 +637,17 @@ fn on_command(hwnd: HWND, id: i32, code: u32) {
             let can_add = with(|st| st.working.len() < MAX_PRINTERS).unwrap_or(false);
             if can_add {
                 let label = ui::ask(
-                    "Soll der neue Drucker Versandetiketten drucken?\n\n\
-                     Ja: z. B. für DHL – nach dem Speichern wählen Sie auf der PDF den Etikettbereich, \
-                     und nur dieser wird auf einem Etikettendrucker (z. B. DYMO) gedruckt. Internetmarken der Post werden erkannt und einzeln auf Etiketten gedruckt.\n\n\
-                     Nein: normaler PDF-Drucker.",
-                    "Drucker hinzufügen",
+                    t(
+                        "Soll der neue Drucker Versandetiketten drucken?\n\n\
+                         Ja: z. B. für DHL – nach dem Speichern wählen Sie auf der PDF den Etikettbereich, \
+                         und nur dieser wird auf einem Etikettendrucker (z. B. DYMO) gedruckt. Internetmarken der Post werden erkannt und einzeln auf Etiketten gedruckt.\n\n\
+                         Nein: normaler PDF-Drucker.",
+                        "Should the new printer print shipping labels?\n\n\
+                         Yes: e.g. for DHL – after saving you select the label area on the PDF, \
+                         and only that area is printed on a label printer (e.g. DYMO). Deutsche Post Internetmarken (stamps) are detected and printed one per label.\n\n\
+                         No: a normal PDF printer.",
+                    ),
+                    t("Drucker hinzufügen", "Add printer"),
                 );
                 with(|st| st.add(label));
             }
@@ -740,7 +772,7 @@ pub fn open(cfg: Arc<Mutex<Config>>, on_saved: Option<Hook>, standalone: bool) {
         let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
         let x = ((GetSystemMetrics(SM_CXSCREEN) - w) / 2).max(0);
         let y = ((GetSystemMetrics(SM_CYSCREEN) - h) / 2).max(0);
-        let title = wide(&format!("{APP_NAME} – Einstellungen"));
+        let title = wide(&tr!("{APP_NAME} – Einstellungen", "{APP_NAME} – Settings"));
         let hwnd = CreateWindowExW(0, class.as_ptr(), title.as_ptr(), style, x, y, w, h, null_mut(), null_mut(), hinst, null());
         if hwnd.is_null() {
             log_error!("Einstellungsfenster konnte nicht erstellt werden.");
@@ -767,40 +799,40 @@ pub fn open(cfg: Arc<Mutex<Config>>, on_saved: Option<Hook>, standalone: bool) {
         };
 
         // Links: Druckerliste
-        ctl("STATIC", "PDF-Drucker (höchstens 5):", 0, 0, (12, 12, 190, 18), IDC_LABEL);
+        ctl("STATIC", t("PDF-Drucker (höchstens 5):", "PDF printers (at most 5):"), 0, 0, (12, 12, 190, 18), IDC_LABEL);
         ctl("LISTBOX", "", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, WS_EX_CLIENTEDGE, (12, 32, 190, 516), IDC_LIST);
-        ctl("BUTTON", "Hinzufügen", WS_TABSTOP, 0, (12, 556, 93, 28), IDC_ADD);
-        ctl("BUTTON", "Entfernen", WS_TABSTOP, 0, (109, 556, 93, 28), IDC_REMOVE);
+        ctl("BUTTON", t("Hinzufügen", "Add"), WS_TABSTOP, 0, (12, 556, 93, 28), IDC_ADD);
+        ctl("BUTTON", t("Entfernen", "Remove"), WS_TABSTOP, 0, (109, 556, 93, 28), IDC_REMOVE);
 
         // Rechts: Einstellungen des gewählten Druckers
         let x = 220;
-        ctl("STATIC", "Name des Druckers (so erscheint er beim Drucken):", 0, 0, (x, 12, 428, 18), IDC_LABEL);
+        ctl("STATIC", t("Name des Druckers (so erscheint er beim Drucken):", "Printer name (as shown when printing):"), 0, 0, (x, 12, 428, 18), IDC_LABEL);
         ctl("EDIT", "", WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, (x, 32, 428, 24), IDC_NAME);
-        ctl("STATIC", "Speicherorte (bis zu 5 – die PDF wird in allen gespeichert):", 0, 0, (x, 66, 428, 18), IDC_LABEL);
+        ctl("STATIC", t("Speicherorte (bis zu 5 – die PDF wird in allen gespeichert):", "Locations (up to 5 – the PDF is saved in all of them):"), 0, 0, (x, 66, 428, 18), IDC_LABEL);
         ctl("LISTBOX", "", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, WS_EX_CLIENTEDGE, (x, 86, 338, 98), IDC_DIRS);
-        ctl("BUTTON", "Hinzufügen …", WS_TABSTOP, 0, (x + 344, 86, 84, 28), IDC_DIR_ADD);
-        ctl("BUTTON", "Ändern …", WS_TABSTOP, 0, (x + 344, 121, 84, 28), IDC_DIR_EDIT);
-        ctl("BUTTON", "Entfernen", WS_TABSTOP, 0, (x + 344, 156, 84, 28), IDC_DIR_REMOVE);
-        ctl("STATIC", "Dateiname (Platzhalter: {titel} {datum} {uhrzeit} {programm}):", 0, 0, (x, 196, 428, 18), IDC_LABEL);
+        ctl("BUTTON", t("Hinzufügen …", "Add …"), WS_TABSTOP, 0, (x + 344, 86, 84, 28), IDC_DIR_ADD);
+        ctl("BUTTON", t("Ändern …", "Change …"), WS_TABSTOP, 0, (x + 344, 121, 84, 28), IDC_DIR_EDIT);
+        ctl("BUTTON", t("Entfernen", "Remove"), WS_TABSTOP, 0, (x + 344, 156, 84, 28), IDC_DIR_REMOVE);
+        ctl("STATIC", t("Dateiname (Platzhalter: {titel} {datum} {uhrzeit} {programm}):", "File name (placeholders: {title} {date} {time} {program}):"), 0, 0, (x, 196, 428, 18), IDC_LABEL);
         ctl("EDIT", "", WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, (x, 216, 428, 24), IDC_PATTERN);
-        ctl("BUTTON", "PDF nach dem Speichern öffnen (aus dem Hauptordner)", WS_TABSTOP | BS_AUTOCHECKBOX, 0, (x, 252, 428, 22), IDC_OPEN);
-        ctl("BUTTON", "PDF zusätzlich ausdrucken (z. B. Briefpapier, Durchschlag, Ablage):", WS_TABSTOP | BS_AUTOCHECKBOX, 0, (x, 280, 428, 22), IDC_PRINT);
+        ctl("BUTTON", t("PDF nach dem Speichern öffnen (aus dem Hauptordner)", "Open the PDF after saving (from the main folder)"), WS_TABSTOP | BS_AUTOCHECKBOX, 0, (x, 252, 428, 22), IDC_OPEN);
+        ctl("BUTTON", t("PDF zusätzlich ausdrucken (z. B. Briefpapier, Durchschlag, Ablage):", "Also print the PDF (e.g. letterhead, copy, file copy):"), WS_TABSTOP | BS_AUTOCHECKBOX, 0, (x, 280, 428, 22), IDC_PRINT);
         for row in 0..MAX_PRINTS as i32 {
             let y = 306 + row * 30;
             ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, (x + 20, y, 206, 240), IDC_ROW_PRN + row);
             ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, (x + 232, y, 140, 240), IDC_ROW_TRAY + row);
             ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, (x + 378, y, 50, 240), IDC_ROW_COPIES + row);
         }
-        ctl("BUTTON", "Versandetikett (z. B. DHL): Etikettbereich wählen und drucken auf:", WS_TABSTOP | BS_AUTOCHECKBOX, 0, (x, 430, 428, 22), IDC_LABEL_ON);
+        ctl("BUTTON", t("Versandetikett (z. B. DHL): Etikettbereich wählen und drucken auf:", "Shipping label (e.g. DHL): select the label area and print on:"), WS_TABSTOP | BS_AUTOCHECKBOX, 0, (x, 430, 428, 22), IDC_LABEL_ON);
         ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, (x + 20, 456, 230, 240), IDC_LABEL_PRN);
         ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, (x + 256, 456, 172, 240), IDC_LABEL_PAPER);
-        ctl("STATIC", "Internetmarken (einzeln) auf Format:", 0, 0, (x + 20, 491, 232, 18), IDC_LABEL);
+        ctl("STATIC", t("Internetmarken (einzeln) auf Format:", "Stamps (Internetmarke, one each) on size:"), 0, 0, (x + 20, 491, 232, 18), IDC_LABEL);
         ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, (x + 256, 488, 172, 240), IDC_STAMP_PAPER);
 
         // Unten
         ctl("STATIC", "", 0, 0, (x, 524, 428, 20), IDC_STATUS);
-        ctl("BUTTON", "Speichern", WS_TABSTOP | BS_DEFPUSHBUTTON, 0, (x + 254, 556, 84, 28), IDC_SAVE);
-        ctl("BUTTON", "Schließen", WS_TABSTOP, 0, (x + 344, 556, 84, 28), IDC_CLOSE);
+        ctl("BUTTON", t("Speichern", "Save"), WS_TABSTOP | BS_DEFPUSHBUTTON, 0, (x + 254, 556, 84, 28), IDC_SAVE);
+        ctl("BUTTON", t("Schließen", "Close"), WS_TABSTOP, 0, (x + 344, 556, 84, 28), IDC_CLOSE);
 
         let working = cfg.lock().map(|c| c.printers.clone()).unwrap_or_default();
         SETTINGS.with(|s| {

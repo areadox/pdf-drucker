@@ -18,6 +18,7 @@ PDF-Ablage ist ein virtueller PDF-Drucker für Windows. Was Sie auf „PDF-Ablag
 - **Zuverlässig, auch nach Windows-Updates:** PDF-Ablage prüft seine Einrichtung regelmäßig selbst und repariert sie, statt still auf einen Speichern-Dialog zurückzufallen.
 - **Mehrere Ziele:** bis zu fünf Drucker mit je bis zu fünf Speicherorten – lokal, Nextcloud oder NAS – und auf Wunsch zusätzlich auf Papier.
 - **Schlank:** rund 6 MB, keine Werbung, keine Telemetrie, keine Zusatzangebote im Installer.
+- **Offen:** freie Software unter der GPL-3.0, Oberfläche auf Deutsch und Englisch.
 
 [PDF-Ablage auf GitHub](https://github.com/areadox/pdf-drucker)
 
@@ -35,7 +36,6 @@ PDF-Ablage is a virtual PDF printer for Windows. Whatever you print to “PDF-Ab
 - **Reliable, even after Windows updates:** PDF-Ablage regularly checks its own setup and repairs it instead of silently falling back to a save dialog.
 - **Several destinations:** up to five printers with up to five folders each – local, Nextcloud or NAS – and optionally on paper as well.
 - **Lightweight:** about 6 MB, no ads, no telemetry, no extra offers in the installer.
-
-The program itself is currently available in German.
+- **Open:** free software under the GPL-3.0, user interface in German and English.
 
 [PDF-Ablage on GitHub](https://github.com/areadox/pdf-drucker)

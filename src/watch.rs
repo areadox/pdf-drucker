@@ -5,6 +5,7 @@
 //! hintereinander oder auf mehreren Druckern gleichzeitig gedruckt werden.
 
 use crate::config::{self, Config, PrintOut, PrinterConfig, PIPE_NAME};
+use crate::i18n::t;
 use crate::util::wide;
 use crate::{logic, pdf, spooler, ui};
 use anyhow::{bail, Context, Result};
@@ -193,7 +194,7 @@ impl Receiver {
                             log_error!("Auftrag „{}“ konnte nicht neu gestartet werden.", job.document);
                             (events.as_ref())(Event::SaveFailed(
                                 printer,
-                                format!("„{}“ ist leer angekommen und wurde nicht gespeichert. Bitte erneut drucken.", job.document),
+                                tr!("„{}“ ist leer angekommen und wurde nicht gespeichert. Bitte erneut drucken.", "“{}” arrived empty and was not saved. Please print again.", job.document),
                             ));
                         }
                     });
@@ -201,7 +202,7 @@ impl Receiver {
                     log_error!("Auftrag „{}“ ({printer}) kam auch nach {MAX_RESTARTS} Versuchen leer an.", job.document);
                     (self.events.as_ref())(Event::SaveFailed(
                         printer,
-                        format!("„{}“ ist leer angekommen und wurde nicht gespeichert.", job.document),
+                        tr!("„{}“ ist leer angekommen und wurde nicht gespeichert.", "“{}” arrived empty and was not saved.", job.document),
                     ));
                 }
             } else {
@@ -253,7 +254,7 @@ fn save_job(
     let titel = doc
         .map(logic::clean_document_name)
         .filter(|d| !d.is_empty())
-        .unwrap_or_else(|| "Druck".into());
+        .unwrap_or_else(|| t("Druck", "Print").into());
 
     let now = chrono::Local::now();
     let parts = logic::NameParts {
@@ -280,7 +281,7 @@ fn save_job(
         }
     }
     let Some(first) = saved.first().cloned() else {
-        bail!("Die PDF konnte in keinem Speicherort abgelegt werden.");
+        bail!("{}", t("Die PDF konnte in keinem Speicherort abgelegt werden.", "The PDF could not be saved in any location."));
     };
 
     if p.open_after_save {
@@ -325,12 +326,12 @@ fn start_label(p: &PrinterConfig, pdf: &Path, events: &Events) {
 /// Legt die PDF in `dir` ab: erst unter Zwischennamen schreiben (damit z. B. Nextcloud keine
 /// halbe Datei synchronisiert), dann unter einem freien Namen ablegen – nie überschreiben.
 fn save_to(dir: &Path, stem: &str, data: &[u8]) -> Result<PathBuf> {
-    std::fs::create_dir_all(dir).with_context(|| format!("Ordner {} nicht erreichbar oder nicht anlegbar", dir.display()))?;
+    std::fs::create_dir_all(dir).with_context(|| tr!("Ordner {} nicht erreichbar oder nicht anlegbar", "Folder {} not reachable or cannot be created", dir.display()))?;
     let part = dir.join(format!("{stem}.{}.part", std::process::id()));
-    std::fs::write(&part, data).with_context(|| format!("{} nicht schreibbar", part.display()))?;
+    std::fs::write(&part, data).with_context(|| tr!("{} nicht schreibbar", "{} not writable", part.display()))?;
     logic::place_file(&part, dir, stem).map_err(|e| {
         let _ = std::fs::remove_file(&part);
-        anyhow::Error::new(e).context(format!("PDF in {} nicht anlegbar", dir.display()))
+        anyhow::Error::new(e).context(tr!("PDF in {} nicht anlegbar", "Cannot create the PDF in {}", dir.display()))
     })
 }
 
@@ -338,14 +339,19 @@ fn save_to(dir: &Path, stem: &str, data: &[u8]) -> Result<PathBuf> {
 /// (Endlosschleife). `owner`: Name des PDF-Ablage-Druckers für die Fehlermeldung.
 pub fn resolve_printer(c: &Config, owner: &str, wanted: &str) -> Result<String> {
     let name = if wanted.trim().is_empty() {
-        spooler::default_printer().context("Es ist kein Windows-Standarddrucker eingestellt.")?
+        spooler::default_printer().context(t("Es ist kein Windows-Standarddrucker eingestellt.", "No Windows default printer is set."))?
     } else {
         wanted.to_string()
     };
     if c.is_own_printer(&name) {
         bail!(
-            "'{name}' ist selbst ein PDF-Ablage-Drucker – das ergäbe eine Endlosschleife.\n\
-             Bitte in den Einstellungen bei „{owner}“ einen echten Drucker wählen."
+            "{}",
+            tr!(
+                "'{name}' ist selbst ein PDF-Ablage-Drucker – das ergäbe eine Endlosschleife.\n\
+                 Bitte in den Einstellungen bei „{owner}“ einen echten Drucker wählen.",
+                "'{name}' is itself a PDF-Ablage printer – that would be an endless loop.\n\
+                 Please choose a real printer in the settings of “{owner}”."
+            )
         );
     }
     Ok(name)
@@ -393,7 +399,7 @@ fn print_one(printer: &mut Option<pdf::PdfPrinter>, job: &PrintJob) -> Result<us
         *printer = Some(pdf::PdfPrinter::new()?);
     }
     let doc_name = job.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    printer.as_ref().context("pdfium nicht geladen")?.print(
+    printer.as_ref().context(t("pdfium nicht geladen", "pdfium not loaded"))?.print(
         &job.data,
         &job.printer,
         &job.out.tray,

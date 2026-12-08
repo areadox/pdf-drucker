@@ -1,6 +1,7 @@
 //! PDF ausdrucken: Seiten mit pdfium rendern und über die Windows-Druckschnittstelle (GDI) ausgeben.
 
 use crate::logic::{self, Image};
+use crate::i18n::t;
 use crate::spooler;
 use crate::util::wide;
 use anyhow::{anyhow, bail, Context, Result};
@@ -40,10 +41,10 @@ impl PdfPrinter {
     /// Lädt pdfium.dll aus dem Programmordner.
     pub fn new() -> Result<Self> {
         let exe = std::env::current_exe()?;
-        let dir = exe.parent().context("Programmordner unbekannt")?.to_path_buf();
+        let dir = exe.parent().context(t("Programmordner unbekannt", "Program folder unknown"))?.to_path_buf();
         let bindings = Pdfium::bind_to_library(Pdfium::pdfium_platform_library_name_at_path(&dir))
             .or_else(|_| Pdfium::bind_to_system_library())
-            .map_err(|e| anyhow!("pdfium.dll konnte nicht geladen werden ({e:?})"))?;
+            .map_err(|e| anyhow!("{}", tr!("pdfium.dll konnte nicht geladen werden ({e:?})", "pdfium.dll could not be loaded ({e:?})")))?;
         Ok(Self { pdfium: Pdfium::new(bindings) })
     }
 
@@ -89,7 +90,7 @@ impl PdfPrinter {
     fn load<'a>(&'a self, data: &'a [u8]) -> Result<PdfDocument<'a>> {
         self.pdfium
             .load_pdf_from_byte_slice(data, None)
-            .map_err(|e| anyhow!("PDF konnte nicht geöffnet werden: {e:?}"))
+            .map_err(|e| anyhow!("{}", tr!("PDF konnte nicht geöffnet werden: {e:?}", "PDF could not be opened: {e:?}")))
     }
 
     /// Druckt alle Seiten der PDF `data` `copies`-mal (sortiert, in einem Auftrag) auf
@@ -112,7 +113,7 @@ impl PdfPrinter {
         let (paper_w, paper_h) = (caps(PHYSICALWIDTH), caps(PHYSICALHEIGHT));
         let (off_x, off_y) = (caps(PHYSICALOFFSETX), caps(PHYSICALOFFSETY));
         if paper_w <= 0 || paper_h <= 0 {
-            bail!("Drucker '{printer}' meldet kein Papierformat.");
+            bail!("{}", tr!("Drucker '{printer}' meldet kein Papierformat.", "Printer '{printer}' reports no paper size."));
         }
 
         let name = wide(doc_name);
@@ -124,7 +125,7 @@ impl PdfPrinter {
             fwType: 0,
         };
         if unsafe { StartDocW(dc.0, &info) } <= 0 {
-            bail!("Druckauftrag auf '{printer}' konnte nicht gestartet werden.");
+            bail!("{}", tr!("Druckauftrag auf '{printer}' konnte nicht gestartet werden.", "Print job on '{printer}' could not be started."));
         }
         unsafe {
             SetStretchBltMode(dc.0, HALFTONE);
@@ -138,7 +139,7 @@ impl PdfPrinter {
             for page in (0..copies).flat_map(|_| doc.pages().iter()) {
                 let bitmap = page.render_with_config(&config).map_err(pe)?;
                 let Some(Image { w, h, px }) = to_image(&bitmap) else {
-                    bail!("Seite {} konnte nicht dargestellt werden.", pages + 1);
+                    bail!("{}", tr!("Seite {} konnte nicht dargestellt werden.", "Page {} could not be rendered.", pages + 1));
                 };
                 // Querformat-Seite auf Hochformat-Papier (oder umgekehrt) drehen
                 let (w, h, px) = if (w > h) != (paper_w > paper_h) { logic::rotate90(w, h, &px) } else { (w, h, px) };
@@ -153,7 +154,7 @@ impl PdfPrinter {
 
                 unsafe {
                     if StartPage(dc.0) <= 0 {
-                        bail!("Seite {} konnte nicht begonnen werden.", pages + 1);
+                        bail!("{}", tr!("Seite {} konnte nicht begonnen werden.", "Page {} could not be started.", pages + 1));
                     }
                     let lines = StretchDIBits(
                         dc.0,
@@ -171,10 +172,10 @@ impl PdfPrinter {
                         SRCCOPY,
                     );
                     if lines == 0 {
-                        bail!("Seite {} konnte nicht an den Drucker übergeben werden.", pages + 1);
+                        bail!("{}", tr!("Seite {} konnte nicht an den Drucker übergeben werden.", "Page {} could not be sent to the printer.", pages + 1));
                     }
                     if EndPage(dc.0) <= 0 {
-                        bail!("Seite {} konnte nicht abgeschlossen werden.", pages + 1);
+                        bail!("{}", tr!("Seite {} konnte nicht abgeschlossen werden.", "Page {} could not be finished.", pages + 1));
                     }
                 }
                 pages += 1;
@@ -198,9 +199,9 @@ impl PdfPrinter {
 /// Liest die PDF in den Speicher. Danach darf die Datei verschoben oder gelöscht werden
 /// (z. B. holt Paperless sie aus seinem Eingangsordner ab).
 pub fn read_pdf(path: &Path) -> Result<Vec<u8>> {
-    let data = std::fs::read(path).with_context(|| format!("PDF nicht lesbar: {}", path.display()))?;
+    let data = std::fs::read(path).with_context(|| tr!("PDF nicht lesbar: {}", "PDF not readable: {}", path.display()))?;
     if data.is_empty() {
-        bail!("Die PDF ist leer: {}", path.display());
+        bail!("{}", tr!("Die PDF ist leer: {}", "The PDF is empty: {}", path.display()));
     }
     Ok(data)
 }
@@ -208,7 +209,7 @@ pub fn read_pdf(path: &Path) -> Result<Vec<u8>> {
 fn render(doc: &PdfDocument<'_>, index: usize, scale: f32) -> Result<Image> {
     let page = doc.pages().get(index as u16).map_err(pe)?;
     let bitmap = page.render_with_config(&PdfRenderConfig::new().scale_page_by_factor(scale)).map_err(pe)?;
-    to_image(&bitmap).with_context(|| format!("Seite {} konnte nicht dargestellt werden.", index + 1))
+    to_image(&bitmap).with_context(|| tr!("Seite {} konnte nicht dargestellt werden.", "Page {} could not be rendered.", index + 1))
 }
 
 /// pdfium-Bild in 32-Bit-Pixel umwandeln (`None` bei leerem oder unvollständigem Bild).
@@ -286,7 +287,7 @@ impl LabelPrinter {
         let caps = |i: u32| unsafe { GetDeviceCaps(dc.0, i as _) };
         let (width, height) = (caps(HORZRES), caps(VERTRES));
         if width <= 0 || height <= 0 {
-            bail!("Drucker '{printer}' meldet kein Papierformat.");
+            bail!("{}", tr!("Drucker '{printer}' meldet kein Papierformat.", "Printer '{printer}' reports no paper size."));
         }
         let (dpi_x, dpi_y) = (caps(LOGPIXELSX).max(72), caps(LOGPIXELSY).max(72));
         let mm = |px: i32, dpi: i32| px as f64 * 25.4 / dpi as f64;
@@ -320,7 +321,7 @@ impl LabelPrinter {
         let dc = create_dc(printer, self.devmode.as_deref())?;
         unsafe {
             if StartDocW(dc.0, &info) <= 0 {
-                bail!("Druckauftrag auf '{printer}' konnte nicht gestartet werden.");
+                bail!("{}", tr!("Druckauftrag auf '{printer}' konnte nicht gestartet werden.", "Print job on '{printer}' could not be started."));
             }
             for (i, img) in imgs.iter().enumerate() {
                 let fits = img.w as i32 <= self.width && img.h as i32 <= self.height;
@@ -332,7 +333,7 @@ impl LabelPrinter {
                 let ok = StartPage(dc.0) > 0 && draw_image(dc.0, img, x, y, w, h) && EndPage(dc.0) > 0;
                 if !ok {
                     AbortDoc(dc.0);
-                    bail!("Etikett {} konnte nicht an '{printer}' übergeben werden.", i + 1);
+                    bail!("{}", tr!("Etikett {} konnte nicht an '{printer}' übergeben werden.", "Label {} could not be sent to '{printer}'.", i + 1));
                 }
             }
             EndDoc(dc.0);
@@ -346,7 +347,7 @@ fn create_dc(printer: &str, devmode: Option<&[u64]>) -> Result<Dc> {
     let dm_ptr = devmode.map_or(null(), |b| b.as_ptr() as *const DEVMODEW);
     let hdc = unsafe { CreateDCW(wide("WINSPOOL").as_ptr(), wide(printer).as_ptr(), null(), dm_ptr) };
     if hdc.is_null() {
-        bail!("Drucker '{printer}' ist nicht erreichbar.");
+        bail!("{}", tr!("Drucker '{printer}' ist nicht erreichbar.", "Printer '{printer}' is not reachable."));
     }
     Ok(Dc(hdc))
 }

@@ -1,6 +1,7 @@
 //! Updates über GitHub Releases: neues Setup laden und still installieren.
 
 use crate::config::{Config, APP_NAME, APP_VERSION, GITHUB_REPO, SETUP_ASSET};
+use crate::i18n::t;
 use crate::logic::parse_version;
 use anyhow::{anyhow, bail, Context, Result};
 use std::os::windows::process::CommandExt;
@@ -35,17 +36,19 @@ fn get(agent: &ureq::Agent, url: &str, token: &str, accept: &str) -> Result<ureq
     }
     match req.call() {
         Ok(r) => Ok(r),
-        Err(ureq::Error::Status(404, _)) => Err(Permanent(format!(
-            "Keine Version auf GitHub gefunden.\n\nFalls das Repo privat ist, trage in {} unter \
+        Err(ureq::Error::Status(404, _)) => Err(Permanent(tr!(
+            "Keine Version auf GitHub gefunden.\n\nFalls das Repo privat ist, tragen Sie in {} unter \
              \"github_token\" einen Lese-Token ein.",
+            "No version found on GitHub.\n\nIf the repository is private, enter a read token in {} \
+             under \"github_token\".",
             crate::config::config_file().display()
         ))
         .into()),
         Err(ureq::Error::Status(401 | 403, _)) => {
-            Err(Permanent("GitHub hat den Zugriff abgelehnt (Token ungültig oder abgelaufen?).".into()).into())
+            Err(Permanent(t("GitHub hat den Zugriff abgelehnt (Token ungültig oder abgelaufen?).", "GitHub denied access (token invalid or expired?).").into()).into())
         }
         Err(ureq::Error::Status(code @ 400..=499, _)) => {
-            Err(Permanent(format!("GitHub hat die Anfrage abgelehnt (Fehler {code}).")).into())
+            Err(Permanent(tr!("GitHub hat die Anfrage abgelehnt (Fehler {code}).", "GitHub rejected the request (error {code}).")).into())
         }
         Err(e) => Err(anyhow!("{e}")),
     }
@@ -75,7 +78,7 @@ pub fn check_update(cfg: &Config) -> Result<Option<UpdateInfo>> {
     let asset = data["assets"]
         .as_array()
         .and_then(|a| a.iter().find(|x| x["name"].as_str() == Some(SETUP_ASSET)))
-        .with_context(|| format!("Version {tag} enthält kein {SETUP_ASSET}."))?;
+        .with_context(|| tr!("Version {tag} enthält kein {SETUP_ASSET}.", "Version {tag} contains no {SETUP_ASSET}."))?;
     Ok(Some(UpdateInfo {
         version: tag.trim_start_matches(['v', 'V']).to_string(),
         url: asset["url"].as_str().unwrap_or_default().to_string(),
@@ -89,12 +92,12 @@ fn download(agent: &ureq::Agent, info: &UpdateInfo, cfg: &Config, setup: &std::p
     let mut resp = get(agent, &info.url, &cfg.github_token, "application/octet-stream")?;
     if (300..400).contains(&resp.status()) {
         // Die Weiterleitung ist nur kurz gültig, daher bei jedem Versuch neu anfragen
-        let location = resp.header("location").context("Download-Weiterleitung ohne Ziel")?.to_string();
+        let location = resp.header("location").context(t("Download-Weiterleitung ohne Ziel", "Download redirect without target"))?.to_string();
         resp = get(agent, &location, "", "application/octet-stream")?;
     }
     {
         let mut file = std::fs::File::create(setup)?;
-        std::io::copy(&mut resp.into_reader(), &mut file).context("Download abgebrochen")?;
+        std::io::copy(&mut resp.into_reader(), &mut file).context(t("Download abgebrochen", "Download interrupted"))?;
     }
     let data_ok = (|| -> std::io::Result<bool> {
         let size = std::fs::metadata(setup)?.len();
@@ -104,7 +107,7 @@ fn download(agent: &ureq::Agent, info: &UpdateInfo, cfg: &Config, setup: &std::p
     })()
     .unwrap_or(false);
     if !data_ok {
-        bail!("Der Download ist unvollständig oder beschädigt.");
+        bail!("{}", t("Der Download ist unvollständig oder beschädigt.", "The download is incomplete or damaged."));
     }
     Ok(())
 }
@@ -124,7 +127,7 @@ pub fn download_and_run(info: &UpdateInfo, cfg: &Config) -> Result<()> {
                     return Err(e); // Wiederholen bringt nichts
                 }
                 if attempt >= DOWNLOAD_ATTEMPTS {
-                    return Err(e.context(format!("Download nach {DOWNLOAD_ATTEMPTS} Versuchen fehlgeschlagen")));
+                    return Err(e.context(tr!("Download nach {DOWNLOAD_ATTEMPTS} Versuchen fehlgeschlagen", "Download failed after {DOWNLOAD_ATTEMPTS} attempts")));
                 }
                 log_warn!("Update-Download, Versuch {attempt} fehlgeschlagen: {e:#} – neuer Versuch …");
                 std::thread::sleep(Duration::from_secs(3 * attempt as u64));
@@ -139,7 +142,7 @@ pub fn download_and_run(info: &UpdateInfo, cfg: &Config) -> Result<()> {
         .args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/UPDATE=1"])
         .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
         .spawn()
-        .context("Setup konnte nicht gestartet werden")?;
+        .context(t("Setup konnte nicht gestartet werden", "Setup could not be started"))?;
     log_info!("Setup für Version {} gestartet.", info.version);
     Ok(())
 }

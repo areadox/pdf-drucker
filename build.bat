@@ -19,6 +19,7 @@ if not exist dist\PDF-Ablage mkdir dist\PDF-Ablage
 copy /y target\release\PDF-Ablage.exe dist\PDF-Ablage\ >nul || goto :fehler
 copy /y pdfium\bin\pdfium.dll dist\PDF-Ablage\ >nul || goto :fehler
 if exist pdfium\LICENSE copy /y pdfium\LICENSE dist\PDF-Ablage\pdfium-LICENSE.txt >nul
+copy /y LICENSE dist\PDF-Ablage\LICENSE.txt >nul
 
 set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
 if not exist "%ISCC%" (

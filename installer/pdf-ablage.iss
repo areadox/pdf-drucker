@@ -37,13 +37,27 @@ Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 CloseApplications=no
+; Sprache wie Windows (Deutsch oder Englisch), ohne Auswahldialog – auch bei stillen Updates
+ShowLanguageDialog=no
+LanguageDetectionMethod=uilanguage
 
 [Languages]
 Name: "de"; MessagesFile: "compiler:Languages\German.isl"
+Name: "en"; MessagesFile: "compiler:Default.isl"
+
+[CustomMessages]
+de.Autostart=Beim Windows-Start automatisch starten
+en.Autostart=Start automatically with Windows
+de.DesktopIcon=Desktop-Verknüpfung anlegen
+en.DesktopIcon=Create a desktop shortcut
+de.StartNow=%1 jetzt starten
+en.StartNow=Start %1 now
+de.AppRunning=PDF-Ablage läuft noch.%n%nBitte über das Symbol im Infobereich der Taskleiste beenden (Rechtsklick → Beenden) und dann auf OK klicken.
+en.AppRunning=PDF-Ablage is still running.%n%nPlease quit it via the icon in the notification area of the taskbar (right-click → Quit) and then click OK.
 
 [Tasks]
-Name: "autostart"; Description: "Beim Windows-Start automatisch starten"
-Name: "desktopicon"; Description: "Desktop-Verknüpfung anlegen"; Flags: unchecked
+Name: "autostart"; Description: "{cm:Autostart}"
+Name: "desktopicon"; Description: "{cm:DesktopIcon}"; Flags: unchecked
 
 [InstallDelete]
 ; Reste der früheren Python-Version entfernen
@@ -69,7 +83,7 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 [Run]
 ; Nach einem stillen Update die neue Version wieder starten
 Filename: "{app}\{#MyAppExe}"; Parameters: "tray --nach-update"; Check: IsUpdate; Flags: nowait
-Filename: "{app}\{#MyAppExe}"; Description: "{#MyAppName} jetzt starten"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExe}"; Description: "{cm:StartNow,{#MyAppName}}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 ; Drucker entfernen (fragt nach Administratorrechten; bei "Nein" bleibt der Drucker bestehen)
@@ -93,10 +107,7 @@ begin
   Result := True;
   while CheckForMutexes(AppMutex) do
   begin
-    if MsgBox('PDF-Ablage läuft noch.' + #13#10#13#10 +
-              'Bitte über das Symbol im Infobereich der Taskleiste beenden ' +
-              '(Rechtsklick → Beenden) und dann auf OK klicken.',
-              mbInformation, MB_OKCANCEL) = IDCANCEL then
+    if MsgBox(CustomMessage('AppRunning'), mbInformation, MB_OKCANCEL) = IDCANCEL then
     begin
       Result := False;
       exit;

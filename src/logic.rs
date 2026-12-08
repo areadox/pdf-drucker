@@ -28,7 +28,7 @@ pub fn safe_name(text: &str, max_len: usize) -> String {
     }
     let cut = cut.trim_end_matches(|c| c == ' ' || c == '.');
     if cut.is_empty() {
-        return "Druck".to_string();
+        return crate::i18n::t("Druck", "Print").to_string();
     }
     // "CON", "nul.txt" usw. sind unter Windows keine gültigen Dateinamen
     let base = cut.split('.').next().unwrap_or("").trim_end();
@@ -75,7 +75,7 @@ pub fn place_file(part: &Path, folder: &Path, stem: &str) -> std::io::Result<Pat
             }
         }
     }
-    Err(std::io::Error::other(format!("Kein freier Dateiname für „{stem}“ gefunden.")))
+    Err(std::io::Error::other(tr!("Kein freier Dateiname für „{stem}“ gefunden.", "No free file name for “{stem}” found.")))
 }
 
 const PREFIXES: [(&str, &str); 3] =
@@ -142,8 +142,9 @@ pub fn program_from_exe(exe: &str) -> Option<String> {
     Some(KNOWN.iter().find(|(e, _)| e.eq_ignore_ascii_case(stem)).map(|(_, n)| n.to_string()).unwrap_or_else(|| stem.to_string()))
 }
 
-/// Platzhalter der Dateinamen-Vorlage. {zeit} ist der ältere Name von {uhrzeit}.
-pub const PLACEHOLDERS: [&str; 5] = ["titel", "datum", "uhrzeit", "zeit", "programm"];
+/// Platzhalter der Dateinamen-Vorlage. {zeit} ist der ältere Name von {uhrzeit}; die
+/// englischen Namen {title} {date} {time} {program} gehen genauso.
+pub const PLACEHOLDERS: [&str; 9] = ["titel", "datum", "uhrzeit", "zeit", "programm", "title", "date", "time", "program"];
 
 /// Werte für die Platzhalter.
 #[derive(Clone, Debug, Default)]
@@ -157,10 +158,10 @@ pub struct NameParts {
 impl NameParts {
     fn get(&self, key: &str) -> Option<&str> {
         match key {
-            "titel" => Some(&self.titel),
-            "datum" => Some(&self.datum),
-            "uhrzeit" | "zeit" => Some(&self.uhrzeit),
-            "programm" => Some(&self.programm),
+            "titel" | "title" => Some(&self.titel),
+            "datum" | "date" => Some(&self.datum),
+            "uhrzeit" | "zeit" | "time" => Some(&self.uhrzeit),
+            "programm" | "program" => Some(&self.programm),
             _ => None,
         }
     }
@@ -226,16 +227,18 @@ pub fn render_pattern(pattern: &str, parts: &NameParts) -> String {
 pub fn pattern_problem(pattern: &str) -> Option<String> {
     let p = strip_pdf(pattern);
     if p.trim().is_empty() {
-        return Some("Die Dateinamen-Vorlage darf nicht leer sein.".into());
+        return Some(crate::i18n::t("Die Dateinamen-Vorlage darf nicht leer sein.", "The file name template must not be empty.").into());
     }
     let mut rest = p;
     while let Some(start) = rest.find('{') {
         let Some(len) = rest[start..].find('}') else { break };
         let key = &rest[start + 1..start + len];
         if !PLACEHOLDERS.contains(&key.to_lowercase().as_str()) {
-            return Some(format!(
+            return Some(tr!(
                 "Unbekannter Platzhalter „{{{key}}}“ in der Dateinamen-Vorlage.\n\
-                 Möglich sind: {{titel}} {{datum}} {{uhrzeit}} {{programm}}"
+                 Möglich sind: {{titel}} {{datum}} {{uhrzeit}} {{programm}}",
+                "Unknown placeholder “{{{key}}}” in the file name template.\n\
+                 Allowed: {{title}} {{date}} {{time}} {{program}}"
             ));
         }
         rest = &rest[start + len + 1..];
@@ -270,16 +273,29 @@ pub enum Problem {
 impl std::fmt::Display for Problem {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Problem::DriverMissing => write!(f, "Der Windows-Treiber „Microsoft Print to PDF“ fehlt."),
-            Problem::PortMissing => write!(f, "Der Anschluss von PDF-Ablage fehlt in Windows."),
-            Problem::PrinterMissing(n) => write!(f, "Der Drucker „{n}“ fehlt in Windows."),
-            Problem::WrongPort { printer, port } => {
-                write!(f, "„{printer}“ druckt nicht mehr an PDF-Ablage (Anschluss jetzt: {port}).")
+            Problem::DriverMissing => f.write_str(crate::i18n::t(
+                "Der Windows-Treiber „Microsoft Print to PDF“ fehlt.",
+                "The Windows driver “Microsoft Print to PDF” is missing.",
+            )),
+            Problem::PortMissing => f.write_str(crate::i18n::t(
+                "Der Anschluss von PDF-Ablage fehlt in Windows.",
+                "The PDF-Ablage port is missing in Windows.",
+            )),
+            Problem::PrinterMissing(n) => {
+                f.write_str(&tr!("Der Drucker „{n}“ fehlt in Windows.", "The printer “{n}” is missing in Windows."))
             }
-            Problem::OldPort(n) => write!(f, "„{n}“ ist noch von einer älteren Version eingerichtet."),
-            Problem::WrongDriver { printer, driver } => {
-                write!(f, "„{printer}“ nutzt einen anderen Treiber („{driver}“).")
-            }
+            Problem::WrongPort { printer, port } => f.write_str(&tr!(
+                "„{printer}“ druckt nicht mehr an PDF-Ablage (Anschluss jetzt: {port}).",
+                "“{printer}” no longer prints to PDF-Ablage (port now: {port})."
+            )),
+            Problem::OldPort(n) => f.write_str(&tr!(
+                "„{n}“ ist noch von einer älteren Version eingerichtet.",
+                "“{n}” is still set up by an older version."
+            )),
+            Problem::WrongDriver { printer, driver } => f.write_str(&tr!(
+                "„{printer}“ nutzt einen anderen Treiber („{driver}“).",
+                "“{printer}” uses a different driver (“{driver}”)."
+            )),
         }
     }
 }

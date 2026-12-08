@@ -61,6 +61,7 @@ jobs:
           Copy-Item target\release\PDF-Ablage.exe dist\PDF-Ablage\
           Copy-Item pdfium\bin\pdfium.dll dist\PDF-Ablage\
           Copy-Item pdfium\LICENSE dist\PDF-Ablage\pdfium-LICENSE.txt -ErrorAction SilentlyContinue
+          Copy-Item LICENSE dist\PDF-Ablage\LICENSE.txt
           Get-ChildItem dist\PDF-Ablage | Format-Table Name, Length
 
       - name: End-to-End-Test (mehrere Drucker, Dokumentnamen, Ausdruck, Umbenennen, Entfernen)
