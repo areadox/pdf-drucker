@@ -116,6 +116,7 @@ Versandportale wie DHL liefern das Etikett meist als A4-PDF mit Hinweisen und Ei
 - Ausgelegt für DYMO LabelWriter 5XL mit Etiketten 2166659 (102 × 210 mm, im Treiber „2166659 DHL Labels“). Andere Etikettendrucker gehen genauso, sofern ihr Treiber das Format anbietet.
 - Die PDF wird beim Öffnen des Fensters einmal eingelesen. Holt z. B. Paperless sie gleich aus seinem Eingangsordner ab, lässt sich das Etikett trotzdem drucken.
 - Lässt sich die PDF nicht darstellen (z. B. beschädigt), erscheint eine Fehlermeldung.
+- Das gewählte Format bekommt der Treiber als Nummer und als Name, damit er nicht beim Standardformat bleibt. Im Protokoll steht bei jedem Etikettdruck, welches Format verwendet wurde und wie groß die bedruckbare Fläche ist.
 - Gemerkte Bereiche: `C:\ProgramData\PDFDrucker\etikett.json`.
 
 ### Internetmarken
@@ -203,6 +204,9 @@ In den Einstellungen bei „PDF zusätzlich ausdrucken auf“ einen echten Druck
 
 **Windows SmartScreen oder Microsoft Defender warnt.**
 Setup und Programm sind nicht signiert. Bei SmartScreen „Weitere Informationen“ → „Trotzdem ausführen“. Meldet Defender einen Fund, ist das ein Fehlalarm; Sie können ihn unter [microsoft.com/wdsi/filesubmission](https://www.microsoft.com/en-us/wdsi/filesubmission) melden.
+
+**Der Etikettendrucker blinkt bzw. Windows meldet eine Störung.**
+Meist passt das gewählte Format nicht zur eingelegten Rolle – ein DYMO LabelWriter 550/5XL erkennt seine Rolle und lehnt andere Formate ab. In den Einstellungen das Format der eingelegten Rolle wählen. Im Protokoll steht bei jedem Etikettdruck, mit welchem Format und welcher Größe gedruckt wurde. Druckt der Etikettendrucker auch aus der Software des Herstellers (z. B. DYMO Connect) nicht, liegt es am Drucker selbst: Warteschlange leeren, Rolle neu einlegen, Drucker aus- und einschalten.
 
 **Wo finde ich Details?**
 Im Protokoll: Tray-Menü → „Protokoll öffnen“ bzw. `C:\ProgramData\PDFDrucker\pdf_drucker.log`. Dort stehen jede gespeicherte PDF, jede Druckerprüfung mit gefundenen Problemen und das Ergebnis jeder Reparatur. Wird das Protokoll größer als 2 MB, wird es beim nächsten Start nach `pdf_drucker.old.log` verschoben. Mit `PDF-Ablage.exe pruefen` in einer Eingabeaufforderung sehen Sie den aktuellen Zustand der Drucker.

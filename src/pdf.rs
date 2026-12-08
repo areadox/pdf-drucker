@@ -8,8 +8,9 @@ use pdfium_render::prelude::*;
 use std::path::Path;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateDCW, DeleteDC, GetDeviceCaps, SetBrushOrgEx, SetStretchBltMode, StretchDIBits, BITMAPINFO, DEVMODEW,
-    DIB_RGB_COLORS, DMORIENT_PORTRAIT, DM_IN_BUFFER, DM_ORIENTATION, DM_OUT_BUFFER, DM_PAPERSIZE, HALFTONE, HDC,
+    CreateDCW, DeleteDC, GetDeviceCaps, SetBrushOrgEx, SetStretchBltMode, StretchDIBits, BITMAPINFO, CCHFORMNAME,
+    DEVMODEW, DIB_RGB_COLORS, DMORIENT_PORTRAIT, DM_FORMNAME, DM_IN_BUFFER, DM_ORIENTATION, DM_OUT_BUFFER,
+    DM_PAPERLENGTH, DM_PAPERSIZE, DM_PAPERWIDTH, HALFTONE, HDC,
     HORZRES, LOGPIXELSX, LOGPIXELSY, PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH, SRCCOPY,
     VERTRES,
 };
@@ -285,6 +286,13 @@ impl LabelPrinter {
             bail!("Drucker '{printer}' meldet kein Papierformat.");
         }
         let (dpi_x, dpi_y) = (caps(LOGPIXELSX).max(72), caps(LOGPIXELSY).max(72));
+        let mm = |px: i32, dpi: i32| px as f64 * 25.4 / dpi as f64;
+        log_info!(
+            "Etikettendrucker {printer}: Format „{}“, bedruckbar {:.0} × {:.0} mm, {dpi_x} dpi",
+            if paper.trim().is_empty() { "Standard" } else { paper },
+            mm(width, dpi_x),
+            mm(height, dpi_y)
+        );
         Ok(Self { dc, name: printer.to_string(), width, height, dpi_x, dpi_y })
     }
 
@@ -343,11 +351,28 @@ fn devmode_with_paper(printer: &str, paper: &str) -> Option<Vec<u64>> {
         if DocumentPropertiesW(null_mut(), p.handle(), name.as_ptr(), dm, null(), DM_OUT_BUFFER) < 0 {
             return None;
         }
+        // Die Grundeinstellungen des Treibers enthalten meist schon ein Format als Namen
+        // (dmFormName) und manchmal eine eigene Größe (Länge/Breite). Viele Treiber – auch der
+        // von DYMO – richten sich nach dem Namen statt nach der Nummer: Ohne ihn zu ersetzen,
+        // bekäme der Drucker weiter das Standardformat und meldet bei anderer Rolle eine Störung.
+        (*dm).dmFields &= !(DM_PAPERLENGTH | DM_PAPERWIDTH | DM_FORMNAME);
         (*dm).dmFields |= DM_PAPERSIZE | DM_ORIENTATION;
         (*dm).Anonymous1.Anonymous1.dmPaperSize = paper_id as i16;
         (*dm).Anonymous1.Anonymous1.dmOrientation = DMORIENT_PORTRAIT as i16;
+        let form: Vec<u16> = paper.encode_utf16().collect();
+        if form.len() < CCHFORMNAME as usize {
+            (*dm).dmFormName = [0; CCHFORMNAME as usize];
+            (*dm).dmFormName[..form.len()].copy_from_slice(&form);
+            (*dm).dmFields |= DM_FORMNAME;
+        }
         if DocumentPropertiesW(null_mut(), p.handle(), name.as_ptr(), dm, dm, DM_IN_BUFFER | DM_OUT_BUFFER) < 0 {
             return None;
+        }
+        let got = (*dm).Anonymous1.Anonymous1.dmPaperSize as u16;
+        let end = (*dm).dmFormName.iter().position(|&c| c == 0).unwrap_or(CCHFORMNAME as usize);
+        let got_form = String::from_utf16_lossy(&(*dm).dmFormName[..end]);
+        if got != paper_id || (!got_form.is_empty() && got_form != paper) {
+            log_warn!("{printer}: Treiber hat das Format „{paper}“ ({paper_id}) als „{got_form}“ ({got}) übernommen.");
         }
         Some(buf)
     }
