@@ -355,22 +355,24 @@ fn devmode_with_paper(printer: &str, paper: &str) -> Option<Vec<u64>> {
         // (dmFormName) und manchmal eine eigene Größe (Länge/Breite). Viele Treiber – auch der
         // von DYMO – richten sich nach dem Namen statt nach der Nummer: Ohne ihn zu ersetzen,
         // bekäme der Drucker weiter das Standardformat und meldet bei anderer Rolle eine Störung.
-        (*dm).dmFields &= !(DM_PAPERLENGTH | DM_PAPERWIDTH | DM_FORMNAME);
-        (*dm).dmFields |= DM_PAPERSIZE | DM_ORIENTATION;
-        (*dm).Anonymous1.Anonymous1.dmPaperSize = paper_id as i16;
-        (*dm).Anonymous1.Anonymous1.dmOrientation = DMORIENT_PORTRAIT as i16;
+        let d = &mut *dm;
+        d.dmFields &= !(DM_PAPERLENGTH | DM_PAPERWIDTH | DM_FORMNAME);
+        d.dmFields |= DM_PAPERSIZE | DM_ORIENTATION;
+        d.Anonymous1.Anonymous1.dmPaperSize = paper_id as i16;
+        d.Anonymous1.Anonymous1.dmOrientation = DMORIENT_PORTRAIT as i16;
         let form: Vec<u16> = paper.encode_utf16().collect();
         if form.len() < CCHFORMNAME as usize {
-            (*dm).dmFormName = [0; CCHFORMNAME as usize];
-            (*dm).dmFormName[..form.len()].copy_from_slice(&form);
-            (*dm).dmFields |= DM_FORMNAME;
+            d.dmFormName = [0; CCHFORMNAME as usize];
+            d.dmFormName[..form.len()].copy_from_slice(&form);
+            d.dmFields |= DM_FORMNAME;
         }
         if DocumentPropertiesW(null_mut(), p.handle(), name.as_ptr(), dm, dm, DM_IN_BUFFER | DM_OUT_BUFFER) < 0 {
             return None;
         }
-        let got = (*dm).Anonymous1.Anonymous1.dmPaperSize as u16;
-        let end = (*dm).dmFormName.iter().position(|&c| c == 0).unwrap_or(CCHFORMNAME as usize);
-        let got_form = String::from_utf16_lossy(&(*dm).dmFormName[..end]);
+        let d = &*dm;
+        let got = d.Anonymous1.Anonymous1.dmPaperSize as u16;
+        let end = d.dmFormName.iter().position(|&c| c == 0).unwrap_or(CCHFORMNAME as usize);
+        let got_form = String::from_utf16_lossy(&d.dmFormName[..end]);
         if got != paper_id || (!got_form.is_empty() && got_form != paper) {
             log_warn!("{printer}: Treiber hat das Format „{paper}“ ({paper_id}) als „{got_form}“ ({got}) übernommen.");
         }
