@@ -564,8 +564,8 @@ pub fn run(after_update: bool) -> Result<i32> {
                 Event::PrintFailed(p, err) => {
                     post_notice("Drucken fehlgeschlagen", &format!("{}\n{err}", name(&p)), true)
                 }
-                Event::RunFailed(program, err) => {
-                    post_notice("Programm nicht startbar", &format!("{program}\n{err}"), true)
+                Event::LabelFailed(printer, err) => {
+                    post_notice("Versandetikett nicht startbar", &format!("{printer}\n{err}"), true)
                 }
                 _ => {}
             }

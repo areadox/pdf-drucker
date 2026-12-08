@@ -46,6 +46,10 @@ pub fn is_our_port(port: &str) -> bool {
 pub fn config_file() -> PathBuf {
     app_dir().join("config.json")
 }
+/// Zuletzt gewählte Etikettbereiche je Drucker
+pub fn label_file() -> PathBuf {
+    app_dir().join("etikett.json")
+}
 pub fn log_file() -> PathBuf {
     app_dir().join("pdf_drucker.log")
 }
@@ -74,9 +78,12 @@ pub struct PrinterConfig {
     /// Gespeicherte PDF zusätzlich ausdrucken ("" = Windows-Standarddrucker)
     pub print_after_save: bool,
     pub print_printer: String,
-    /// Programm, das nach dem Speichern mit der PDF als Argument gestartet wird ("" = keins),
-    /// z. B. ein Werkzeug, das aus einem DHL-PDF das Versandetikett druckt.
-    pub run_after_save: String,
+    /// Versandetikett (z. B. DHL): nach dem Speichern den Etikettbereich wählen lassen und nur
+    /// diesen auf einen Etikettendrucker drucken
+    pub label: bool,
+    pub label_printer: String,
+    /// Papierformat des Etikettendruckers, Name wie im Treiber ("" = dessen Standardformat)
+    pub label_paper: String,
 }
 
 impl PrinterConfig {
@@ -92,7 +99,9 @@ impl PrinterConfig {
             open_after_save: false,
             print_after_save: false,
             print_printer: String::new(),
-            run_after_save: String::new(),
+            label: false,
+            label_printer: String::new(),
+            label_paper: String::new(),
         }
     }
 
@@ -328,7 +337,7 @@ mod tests {
         // Ältere Konfiguration ohne extra_dirs
         let alt = parse(r#"{"printers":[{"id":1,"name":"A","target_dir":"C:\\Ablage"}]}"#);
         assert_eq!(alt.printers[0].all_dirs(), vec![r"C:\Ablage"]);
-        assert_eq!(alt.printers[0].run_after_save, "");
+        assert!(!alt.printers[0].label && alt.printers[0].label_printer.is_empty());
         assert!(same_dir(r"C:\X\", r"c:\x"));
     }
 

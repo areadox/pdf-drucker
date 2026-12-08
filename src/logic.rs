@@ -370,6 +370,87 @@ pub fn fit_on_paper(
     (x, y, w, h)
 }
 
+/// Bild mit 32-Bit-Pixeln (BGRA wie bei pdfium und Windows-DIBs), zeilenweise von oben.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Image {
+    pub w: usize,
+    pub h: usize,
+    pub px: Vec<u32>,
+}
+
+impl Image {
+    /// Ausschnitt `area` als Anteile der Bildgröße (x0, y0, x1, y1 jeweils 0..1).
+    pub fn crop(&self, area: [f64; 4]) -> Image {
+        let (x0, y0, x1, y1) = area_to_px(area, self.w, self.h);
+        let (w, h) = (x1 - x0, y1 - y0);
+        let mut px = Vec::with_capacity(w * h);
+        for y in y0..y1 {
+            px.extend_from_slice(&self.px[y * self.w + x0..y * self.w + x1]);
+        }
+        Image { w, h, px }
+    }
+
+    /// Dreht im Uhrzeigersinn um 0, 90, 180 oder 270 Grad.
+    pub fn rotate(self, degrees: u16) -> Image {
+        let mut img = self;
+        for _ in 0..(degrees / 90) % 4 {
+            let (w, h, px) = rotate90(img.w, img.h, &img.px);
+            img = Image { w, h, px };
+        }
+        img
+    }
+
+    /// Harte Schwarz/Weiß-Schwelle: Barcodes werden auf Thermodruckern klarer.
+    pub fn sharpen(&mut self, threshold: u32) {
+        for p in &mut self.px {
+            let (b, g, r) = (*p & 0xFF, (*p >> 8) & 0xFF, (*p >> 16) & 0xFF);
+            let lum = (299 * r + 587 * g + 114 * b) / 1000;
+            *p = if lum < threshold { 0xFF00_0000 } else { 0xFFFF_FFFF };
+        }
+    }
+}
+
+/// Anteile (0..1) in ein Pixelrechteck umrechnen: geordnet, begrenzt, mindestens 1×1 Pixel.
+pub fn area_to_px(area: [f64; 4], w: usize, h: usize) -> (usize, usize, usize, usize) {
+    let conv = |a: f64, b: f64, max: usize| {
+        let (lo, hi) = (a.min(b).clamp(0.0, 1.0), a.max(b).clamp(0.0, 1.0));
+        let lo = ((lo * max as f64).floor() as usize).min(max.saturating_sub(1));
+        let hi = ((hi * max as f64).ceil() as usize).clamp(lo + 1, max.max(lo + 1));
+        (lo, hi)
+    };
+    let (x0, x1) = conv(area[0], area[2], w);
+    let (y0, y1) = conv(area[1], area[3], h);
+    (x0, y0, x1, y1)
+}
+
+/// Automatische Drehung: Ausschnitt quer und Etikett hoch (oder umgekehrt) -> 90°.
+pub fn auto_rotation(sel_w: f64, sel_h: f64, label_w: f64, label_h: f64) -> u16 {
+    if (sel_w > sel_h) != (label_w > label_h) {
+        90
+    } else {
+        0
+    }
+}
+
+/// Passt ein Bild zentriert in eine Fläche ein: (x, y, Breite, Höhe).
+pub fn fit_in(box_w: i32, box_h: i32, img_w: usize, img_h: usize) -> (i32, i32, i32, i32) {
+    fit_on_paper(box_w, box_h, 0, 0, img_w.max(1), img_h.max(1))
+}
+
+/// Sieht der Druckername nach einem Etikettendrucker aus?
+pub fn looks_like_label_printer(name: &str) -> bool {
+    let n = name.to_lowercase();
+    ["dymo", "labelwriter", "label", "zebra", "etikett", " ql-", "brother ql", "rollo", "munbyn"]
+        .iter()
+        .any(|k| n.contains(k))
+}
+
+/// Bevorzugtes Etikettenformat für DHL aus den Papierformaten des Druckers.
+pub fn guess_label_paper(papers: &[String]) -> Option<String> {
+    let find = |key: &str| papers.iter().find(|p| p.to_lowercase().contains(key)).cloned();
+    find("2166659").or_else(|| find("dhl")).or_else(|| find("102 x 210")).or_else(|| find("1744907"))
+}
+
 /// Zweiseitige Test-PDF (Hoch- und Querformat).
 pub fn test_pdf_bytes() -> Vec<u8> {
     let pages = [
@@ -640,6 +721,45 @@ mod tests {
         let (x, y, w, h) = fit_on_paper(4960, 7016, 100, 100, 2480, 3508);
         assert_eq!((w, h), (4960, 7016));
         assert_eq!((x, y), (-100, -100));
+    }
+
+    #[test]
+    fn bild_ausschnitt_und_drehen() {
+        // 4x2: Zeile 0 = 1 2 3 4, Zeile 1 = 5 6 7 8
+        let img = Image { w: 4, h: 2, px: (1..=8).collect() };
+        let c = img.crop([0.5, 0.0, 1.0, 1.0]);
+        assert_eq!((c.w, c.h, c.px.clone()), (2, 2, vec![3, 4, 7, 8]));
+        // Vertauschte und überstehende Koordinaten
+        assert_eq!(img.crop([1.2, 1.0, 0.5, -0.3]), c);
+        // Winziger Ausschnitt bleibt mindestens 1 Pixel
+        assert_eq!(img.crop([0.0, 0.0, 0.0, 0.0]).px, vec![1]);
+        assert_eq!(img.clone().rotate(0), img);
+        assert_eq!(img.clone().rotate(360), img);
+        let r = img.clone().rotate(180);
+        assert_eq!((r.w, r.h, r.px), (4, 2, vec![8, 7, 6, 5, 4, 3, 2, 1]));
+        let r = img.clone().rotate(270);
+        assert_eq!((r.w, r.h, r.px), (2, 4, vec![4, 8, 3, 7, 2, 6, 1, 5]));
+    }
+
+    #[test]
+    fn schwarz_weiss() {
+        let mut img = Image { w: 3, h: 1, px: vec![0xFF10_1010, 0xFFF0_F0F0, 0xFFFF_0000] };
+        img.sharpen(170);
+        assert_eq!(img.px, vec![0xFF00_0000, 0xFFFF_FFFF, 0xFF00_0000]);
+    }
+
+    #[test]
+    fn etikett_drehung_und_format() {
+        assert_eq!(auto_rotation(560.0, 290.0, 1019.0, 2099.0), 90);
+        assert_eq!(auto_rotation(290.0, 560.0, 1019.0, 2099.0), 0);
+        assert_eq!(fit_in(100, 200, 50, 50), (0, 50, 100, 100));
+        assert!(looks_like_label_printer("DYMO Label Writer 5XL on DYMOLW5XL319ac7E"));
+        assert!(!looks_like_label_printer("Brother HL-L6210DW series Printer"));
+        let papers: Vec<String> =
+            ["30252 Address", "1744907 4 in x 6 in", "2166659 DHL Labels"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(guess_label_paper(&papers).as_deref(), Some("2166659 DHL Labels"));
+        assert_eq!(guess_label_paper(&papers[..2]).as_deref(), Some("1744907 4 in x 6 in"));
+        assert_eq!(guess_label_paper(&[]), None);
     }
 
     #[test]

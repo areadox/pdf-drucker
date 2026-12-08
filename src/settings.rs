@@ -44,8 +44,9 @@ const IDC_TARGET: i32 = 116;
 const IDC_SAVE: i32 = 120;
 const IDC_CLOSE: i32 = 121;
 const IDC_STATUS: i32 = 122;
-const IDC_RUN: i32 = 123;
-const IDC_RUN_PICK: i32 = 124;
+const IDC_LABEL_ON: i32 = 123;
+const IDC_LABEL_PRN: i32 = 124;
+const IDC_LABEL_PAPER: i32 = 125;
 const IDC_LABEL: i32 = 0xFFFF;
 
 // Stile und Meldungen der Standard-Steuerelemente
@@ -67,6 +68,7 @@ const CB_GETCURSEL: u32 = 0x0147;
 const CB_RESETCONTENT: u32 = 0x014B;
 const CB_SETCURSEL: u32 = 0x014E;
 const BN_CLICKED: u32 = 0;
+const CBN_SELCHANGE: u32 = 1;
 const LBN_SELCHANGE: u32 = 1;
 const LBN_DBLCLK: u32 = 2;
 
@@ -84,6 +86,9 @@ struct Settings {
     targets: Vec<String>,
     /// Speicherorte des gewählten Druckers (erster = Hauptordner)
     dirs: Vec<String>,
+    /// Auswahl für den Etikettendrucker und dessen Papierformate (Index 0 = Standardformat)
+    label_printers: Vec<String>,
+    label_papers: Vec<String>,
 }
 
 thread_local! {
@@ -143,7 +148,49 @@ impl Settings {
         p.print_after_save = checked(h, IDC_PRINT);
         let sel = send(h, IDC_TARGET, CB_GETCURSEL, 0, 0);
         p.print_printer = if sel <= 0 { String::new() } else { targets.get(sel as usize - 1).cloned().unwrap_or_default() };
-        p.run_after_save = text(h, IDC_RUN).trim().trim_matches('"').to_string();
+        p.label = checked(h, IDC_LABEL_ON);
+        let sel = send(h, IDC_LABEL_PRN, CB_GETCURSEL, 0, 0);
+        p.label_printer = if sel < 0 { String::new() } else { self.label_printers.get(sel as usize).cloned().unwrap_or_default() };
+        let sel = send(h, IDC_LABEL_PAPER, CB_GETCURSEL, 0, 0);
+        p.label_paper = if sel <= 0 { String::new() } else { self.label_papers.get(sel as usize - 1).cloned().unwrap_or_default() };
+    }
+
+    /// Papierformate des Etikettendruckers eintragen und `wanted` auswählen.
+    fn fill_papers(&mut self, printer: &str, wanted: &str) {
+        let h = self.hwnd;
+        let mut papers: Vec<String> = if printer.is_empty() {
+            Vec::new()
+        } else {
+            spooler::papers(printer).into_iter().map(|(_, n)| n).collect()
+        };
+        if !wanted.is_empty() && !papers.iter().any(|p| p == wanted) {
+            papers.push(wanted.to_string());
+        }
+        send(h, IDC_LABEL_PAPER, CB_RESETCONTENT, 0, 0);
+        let first = wide("Standardformat des Druckers");
+        send(h, IDC_LABEL_PAPER, CB_ADDSTRING, 0, first.as_ptr() as LPARAM);
+        for p in &papers {
+            let w = wide(p);
+            send(h, IDC_LABEL_PAPER, CB_ADDSTRING, 0, w.as_ptr() as LPARAM);
+        }
+        let sel = papers.iter().position(|p| p == wanted).map_or(0, |i| i + 1);
+        send(h, IDC_LABEL_PAPER, CB_SETCURSEL, sel, 0);
+        self.label_papers = papers;
+    }
+
+    /// Anderer Etikettendrucker gewählt: dessen Formate laden, passendes DHL-Format vorschlagen.
+    fn label_printer_changed(&mut self) {
+        let sel = send(self.hwnd, IDC_LABEL_PRN, CB_GETCURSEL, 0, 0);
+        let printer = if sel < 0 { String::new() } else { self.label_printers.get(sel as usize).cloned().unwrap_or_default() };
+        let names: Vec<String> = spooler::papers(&printer).into_iter().map(|(_, n)| n).collect();
+        let guess = logic::guess_label_paper(&names).unwrap_or_default();
+        self.fill_papers(&printer, &guess);
+    }
+
+    fn update_label_controls(&self) {
+        let on = checked(self.hwnd, IDC_LABEL_ON);
+        enable(self.hwnd, IDC_LABEL_PRN, on);
+        enable(self.hwnd, IDC_LABEL_PAPER, on);
     }
 
     /// Felder mit dem gewählten Drucker füllen.
@@ -156,7 +203,7 @@ impl Settings {
         set_text(h, IDC_PATTERN, &p.filename_pattern);
         set_checked(h, IDC_OPEN, p.open_after_save);
         set_checked(h, IDC_PRINT, p.print_after_save);
-        set_text(h, IDC_RUN, &p.run_after_save);
+        set_checked(h, IDC_LABEL_ON, p.label);
 
         // Druckerauswahl: Standarddrucker + echte Drucker (keine PDF-Ablage-Drucker)
         let own: Vec<String> = self.working.iter().map(|w| w.name.clone()).collect();
@@ -182,6 +229,22 @@ impl Settings {
             targets.iter().position(|t| *t == p.print_printer).map_or(0, |i| i + 1)
         };
         send(h, IDC_TARGET, CB_SETCURSEL, sel, 0);
+
+        // Etikettendrucker: dieselben echten Drucker
+        let mut label_printers = targets.clone();
+        if !p.label_printer.is_empty() && !label_printers.contains(&p.label_printer) {
+            label_printers.push(p.label_printer.clone());
+        }
+        send(h, IDC_LABEL_PRN, CB_RESETCONTENT, 0, 0);
+        for t in &label_printers {
+            let w = wide(t);
+            send(h, IDC_LABEL_PRN, CB_ADDSTRING, 0, w.as_ptr() as LPARAM);
+        }
+        let label_sel = label_printers.iter().position(|t| *t == p.label_printer);
+        send(h, IDC_LABEL_PRN, CB_SETCURSEL, label_sel.map_or(usize::MAX, |i| i), 0);
+        self.label_printers = label_printers;
+        self.fill_papers(if label_sel.is_some() { &p.label_printer } else { "" }, &p.label_paper);
+        self.update_label_controls();
         self.targets = targets;
     }
 
@@ -220,7 +283,7 @@ impl Settings {
         (sel >= 0 && (sel as usize) < self.dirs.len()).then_some(sel as usize)
     }
 
-    fn add(&mut self) {
+    fn add(&mut self, label: bool) {
         self.store();
         let Some(id) = Config::free_id(&self.working) else { return };
         let mut p = PrinterConfig::new(id);
@@ -228,6 +291,24 @@ impl Settings {
         while self.working.iter().any(|w| w.name.eq_ignore_ascii_case(&p.name)) {
             n += 1;
             p = PrinterConfig { id, ..PrinterConfig::new(n) };
+        }
+        if label {
+            // Versandetikett-Drucker: Name, Dateiname, Etikettendrucker und Format vorschlagen
+            let taken = |name: &str| self.working.iter().any(|w| w.name.eq_ignore_ascii_case(name));
+            p.name = (1..=MAX_PRINTERS + 1)
+                .map(|i| if i == 1 { "DHL-Etikett".to_string() } else { format!("DHL-Etikett {i}") })
+                .find(|n| !taken(n))
+                .unwrap_or_else(|| p.name.clone());
+            p.filename_pattern = "{datum}_{uhrzeit}_DHL_{titel}.pdf".into();
+            p.label = true;
+            let own: Vec<String> = self.working.iter().map(|w| w.name.clone()).collect();
+            p.label_printer = spooler::list_printers(None)
+                .into_iter()
+                .filter(|n| !own.iter().any(|o| o.eq_ignore_ascii_case(n)))
+                .find(|n| logic::looks_like_label_printer(n))
+                .unwrap_or_default();
+            let papers: Vec<String> = spooler::papers(&p.label_printer).into_iter().map(|(_, n)| n).collect();
+            p.label_paper = logic::guess_label_paper(&papers).unwrap_or_default();
         }
         self.working.push(p);
         self.current = self.working.len() - 1;
@@ -264,8 +345,8 @@ fn validate(working: &[PrinterConfig], saved: &Config) -> Result<(), String> {
         if let Some(msg) = logic::pattern_problem(&p.filename_pattern) {
             return Err(format!("„{}“: {msg}", p.name));
         }
-        if !p.run_after_save.is_empty() && !std::path::Path::new(&p.run_after_save).is_file() {
-            return Err(format!("„{}“: Das Programm {} wurde nicht gefunden.", p.name, p.run_after_save));
+        if p.label && p.label_printer.trim().is_empty() {
+            return Err(format!("„{}“: Bitte für das Versandetikett einen Etikettendrucker wählen.", p.name));
         }
         // Name darf nicht zu einem fremden Drucker gehören
         if let Some(port) = spooler::port_name(&p.name) {
@@ -275,6 +356,10 @@ fn validate(working: &[PrinterConfig], saved: &Config) -> Result<(), String> {
         }
     }
     for p in working {
+        let own = |name: &str| working.iter().any(|o| o.name.eq_ignore_ascii_case(name));
+        if p.label && own(&p.label_printer) {
+            return Err(format!("„{}“: Der Etikettendrucker darf kein PDF-Ablage-Drucker sein.", p.name));
+        }
         if p.print_after_save && working.iter().any(|o| o.name.eq_ignore_ascii_case(&p.print_printer)) {
             return Err(format!(
                 "„{}“ kann nicht auf einen PDF-Ablage-Drucker ausdrucken (Endlosschleife).",
@@ -324,20 +409,6 @@ fn save() {
     };
     set_text(hwnd, IDC_STATUS, status);
     with(|st| st.refresh());
-}
-
-fn pick_program() {
-    let Some(hwnd) = with(|st| st.hwnd) else { return };
-    let current = text(hwnd, IDC_RUN);
-    let mut dlg = rfd::FileDialog::new()
-        .set_title("Programm wählen, das nach dem Speichern die PDF bekommt")
-        .add_filter("Programme", &["exe", "bat", "cmd"]);
-    if let Some(dir) = std::path::Path::new(current.trim().trim_matches('"')).parent().filter(|d| d.is_dir()) {
-        dlg = dlg.set_directory(dir);
-    }
-    if let Some(f) = dlg.pick_file() {
-        set_text(hwnd, IDC_RUN, &f.to_string_lossy());
-    }
 }
 
 fn pick_folder(start: &str) -> Option<String> {
@@ -424,7 +495,23 @@ fn on_command(hwnd: HWND, id: i32, code: u32) {
             });
         }
         (IDC_ADD, BN_CLICKED) => {
-            with(|st| st.add());
+            let can_add = with(|st| st.working.len() < MAX_PRINTERS).unwrap_or(false);
+            if can_add {
+                let label = ui::ask(
+                    "Soll der neue Drucker Versandetiketten drucken?\n\n\
+                     Ja: z. B. für DHL – nach dem Speichern wählen Sie auf der PDF den Etikettbereich, \
+                     und nur dieser wird auf einem Etikettendrucker (z. B. DYMO) gedruckt.\n\n\
+                     Nein: normaler PDF-Drucker.",
+                    "Drucker hinzufügen",
+                );
+                with(|st| st.add(label));
+            }
+        }
+        (IDC_LABEL_ON, BN_CLICKED) => {
+            with(|st| st.update_label_controls());
+        }
+        (IDC_LABEL_PRN, CBN_SELCHANGE) => {
+            with(|st| st.label_printer_changed());
         }
         (IDC_REMOVE, BN_CLICKED) => {
             let name = with(|st| st.working.get(st.current).map(|p| p.name.clone())).flatten();
@@ -445,7 +532,6 @@ fn on_command(hwnd: HWND, id: i32, code: u32) {
             }
         }
         (IDC_DIR_REMOVE, BN_CLICKED) => remove_dir(),
-        (IDC_RUN_PICK, BN_CLICKED) => pick_program(),
         (IDC_SAVE, BN_CLICKED) | (IDOK, _) => save(),
         (IDC_CLOSE, BN_CLICKED) | (IDCANCEL, _) => close(hwnd),
         _ => {}
@@ -571,9 +657,9 @@ pub fn open(cfg: Arc<Mutex<Config>>, on_saved: Option<Hook>, standalone: bool) {
         ctl("BUTTON", "PDF nach dem Speichern öffnen (aus dem Hauptordner)", WS_TABSTOP | BS_AUTOCHECKBOX, 0, (x, 252, 428, 22), IDC_OPEN);
         ctl("BUTTON", "PDF zusätzlich ausdrucken auf:", WS_TABSTOP | BS_AUTOCHECKBOX, 0, (x, 280, 428, 22), IDC_PRINT);
         ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, (x + 20, 306, 408, 240), IDC_TARGET);
-        ctl("STATIC", "Programm nach dem Speichern starten (bekommt die PDF, leer = keins):", 0, 0, (x, 342, 428, 18), IDC_LABEL);
-        ctl("EDIT", "", WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, (x, 364, 338, 24), IDC_RUN);
-        ctl("BUTTON", "Durchsuchen …", WS_TABSTOP, 0, (x + 344, 362, 84, 28), IDC_RUN_PICK);
+        ctl("BUTTON", "Versandetikett (z. B. DHL): Etikettbereich wählen und drucken auf:", WS_TABSTOP | BS_AUTOCHECKBOX, 0, (x, 340, 428, 22), IDC_LABEL_ON);
+        ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, (x + 20, 366, 230, 240), IDC_LABEL_PRN);
+        ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, (x + 256, 366, 172, 240), IDC_LABEL_PAPER);
 
         // Unten
         ctl("STATIC", "", 0, 0, (x, 402, 428, 20), IDC_STATUS);
@@ -592,6 +678,8 @@ pub fn open(cfg: Arc<Mutex<Config>>, on_saved: Option<Hook>, standalone: bool) {
                 current: 0,
                 targets: Vec::new(),
                 dirs: Vec::new(),
+                label_printers: Vec::new(),
+                label_papers: Vec::new(),
             })
         });
         with(|st| {

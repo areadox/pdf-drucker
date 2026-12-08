@@ -10,6 +10,7 @@
 mod logging;
 mod config;
 mod install;
+mod label;
 mod logic;
 mod pdf;
 mod settings;
@@ -37,11 +38,12 @@ Befehle:
   PDF-Ablage.exe autostart [--aus]        beim Anmelden starten / nicht mehr starten
   PDF-Ablage.exe config                   Einstellungen anzeigen
   PDF-Ablage.exe print DATEI [DRUCKER]    PDF ausdrucken
+  PDF-Ablage.exe etikett DATEI [--drucker-id N]   Versandetikett aus der PDF wählen und drucken
   PDF-Ablage.exe selftest [DRUCKER] [--ergebnis DATEI]   Darstellung/Testdruck prüfen
   PDF-Ablage.exe make-test-pdf DATEI      Test-PDF erzeugen
   PDF-Ablage.exe version                  Version anzeigen";
 
-const VALUE_OPTIONS: [&str; 3] = ["--name", "--ordner", "--ergebnis"];
+const VALUE_OPTIONS: [&str; 4] = ["--name", "--ordner", "--ergebnis", "--drucker-id"];
 
 fn option(args: &[String], name: &str) -> Option<String> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())
@@ -114,6 +116,15 @@ fn run(cmd: &str, args: &[String]) -> Result<i32> {
             let pages = pdf::PdfPrinter::new()?.print(path, &printer, &doc_name)?;
             ui::message(&format!("{pages} Seite(n) an '{printer}' gedruckt."), false);
             Ok(0)
+        }
+        "etikett" | "label" => {
+            let pos = positional(args);
+            let file = pos.first().context("Bitte die PDF-Datei angeben.")?;
+            let id = match option(args, "--drucker-id") {
+                Some(v) => Some(v.parse::<u8>().context("--drucker-id: Nummer 1–5 erwartet")?),
+                None => None,
+            };
+            label::run(file, id)
         }
         "selftest" => pdf::cmd_selftest(positional(args).first().cloned(), option(args, "--ergebnis")),
         "make-test-pdf" => {

@@ -82,6 +82,10 @@ impl Printer {
             .collect()
     }
 
+    pub fn handle(&self) -> *mut c_void {
+        self.0
+    }
+
     /// Auftrag neu starten (Windows überträgt ihn dann noch einmal).
     pub fn restart_job(&self, id: u32) -> bool {
         unsafe { SetJobW(self.0, id, 0, null(), JOB_CONTROL_RESTART) != 0 }
@@ -159,6 +163,37 @@ pub fn list_printers(exclude: Option<&str>) -> Vec<String> {
     names.dedup();
     names.retain(|n| !n.is_empty() && exclude.map_or(true, |ex| !n.eq_ignore_ascii_case(ex)));
     names
+}
+
+/// Papierformate des Druckers aus dem Treiber: (Nummer, Name), z. B. (240, "2166659 DHL Labels").
+pub fn papers(printer: &str) -> Vec<(u16, String)> {
+    use windows_sys::Win32::Storage::Xps::{DeviceCapabilitiesW, DC_PAPERNAMES, DC_PAPERS};
+    let name = wide(printer);
+    let port = port_name(printer).map(|p| wide(&p));
+    let port_ptr = port.as_ref().map_or(null(), |p| p.as_ptr());
+    unsafe {
+        let n = DeviceCapabilitiesW(name.as_ptr(), port_ptr, DC_PAPERS, null_mut(), null());
+        let m = DeviceCapabilitiesW(name.as_ptr(), port_ptr, DC_PAPERNAMES, null_mut(), null());
+        if n <= 0 || m != n {
+            return Vec::new();
+        }
+        let n = n as usize;
+        let mut ids = vec![0u16; n];
+        let mut names = vec![0u16; n * 64];
+        if DeviceCapabilitiesW(name.as_ptr(), port_ptr, DC_PAPERS, ids.as_mut_ptr(), null()) <= 0
+            || DeviceCapabilitiesW(name.as_ptr(), port_ptr, DC_PAPERNAMES, names.as_mut_ptr(), null()) <= 0
+        {
+            return Vec::new();
+        }
+        ids.into_iter()
+            .zip(names.chunks_exact(64))
+            .map(|(id, raw)| {
+                let end = raw.iter().position(|&c| c == 0).unwrap_or(raw.len());
+                (id, String::from_utf16_lossy(&raw[..end]).trim().to_string())
+            })
+            .filter(|(_, n)| !n.is_empty())
+            .collect()
+    }
 }
 
 pub fn default_printer() -> Option<String> {

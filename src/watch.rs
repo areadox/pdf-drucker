@@ -32,8 +32,8 @@ pub enum Event {
     SaveFailed(String, String),
     Printed(PathBuf, String),
     PrintFailed(PathBuf, String),
-    /// Programm nach dem Speichern nicht startbar: Programm, Fehler
-    RunFailed(String, String),
+    /// Etikett-Fenster nicht startbar: Drucker, Fehler
+    LabelFailed(String, String),
 }
 
 pub type Events = Arc<dyn Fn(Event) + Send + Sync>;
@@ -286,7 +286,9 @@ fn save_job(
     if p.open_after_save {
         ui::open(&first);
     }
-    run_program(p, &first, events);
+    if p.label {
+        start_label(p, &first, events);
+    }
     (events.as_ref())(Event::Saved(first.clone(), saved.len()));
     if p.print_after_save {
         match resolve_print_printer(c, p) {
@@ -299,18 +301,19 @@ fn save_job(
     Ok(())
 }
 
-/// Startet das bei „Programm nach dem Speichern starten“ eingetragene Programm mit der PDF.
-fn run_program(p: &PrinterConfig, pdf: &Path, events: &Events) {
-    let program = p.run_after_save.trim().trim_matches('"');
-    if program.is_empty() {
-        return;
-    }
-    match std::process::Command::new(program).arg(pdf).spawn() {
-        Ok(_) => log_info!("Programm gestartet ({}): {program}", p.name),
-        Err(e) => {
-            log_error!("Programm {program} ({}) nicht startbar: {e}", p.name);
-            (events.as_ref())(Event::RunFailed(program.to_string(), e.to_string()));
-        }
+/// Versandetikett: Fenster zur Bereichsauswahl als eigenen Prozess öffnen.
+fn start_label(p: &PrinterConfig, pdf: &Path, events: &Events) {
+    let started = std::env::current_exe().and_then(|exe| {
+        std::process::Command::new(exe)
+            .arg("etikett")
+            .arg(pdf)
+            .arg("--drucker-id")
+            .arg(p.id.to_string())
+            .spawn()
+    });
+    if let Err(e) = started {
+        log_error!("Etikett-Fenster ({}) nicht startbar: {e}", p.name);
+        (events.as_ref())(Event::LabelFailed(p.name.clone(), e.to_string()));
     }
 }
 

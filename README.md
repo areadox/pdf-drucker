@@ -25,6 +25,7 @@ Stand: November 2026, Angaben laut Herstellerseiten bzw. Download-Portalen (heis
 - **Ältere Branchen- oder Warenwirtschaftssoftware**, die selbst kein PDF erzeugen kann: Einfach auf „PDF-Ablage“ drucken, die Rechnung liegt sofort im Rechnungsordner.
 - **Ablage an mehreren Orten gleichzeitig**, z. B. lokal, in der Nextcloud und auf dem NAS.
 - **Papier und PDF zugleich:** Die PDF wird gespeichert und zusätzlich auf einem echten Drucker ausgegeben.
+- **Versandetiketten (z. B. DHL):** Die PDF wird abgelegt, und nur das Etikett daraus kommt aus dem Etikettendrucker (z. B. DYMO LabelWriter mit Etiketten 102 × 210 mm).
 
 Sie können **bis zu fünf PDF-Drucker** einrichten, jeder mit eigenem Namen, eigener Dateinamen-Vorlage und eigenen Speicherorten – z. B. „PDF-Ablage Rechnungen“ in den Rechnungsordner und „PDF-Ablage Belege“ in den Belegordner. Jeder Drucker kann **bis zu fünf Speicherorte** haben; die PDF wird in allen abgelegt.
 
@@ -51,7 +52,8 @@ Sie können **bis zu fünf PDF-Drucker** einrichten, jeder mit eigenem Namen, ei
   - **Dateiname** – Vorlage mit Platzhaltern, siehe unten
   - **PDF nach dem Speichern öffnen**
   - **PDF zusätzlich ausdrucken auf:** Windows-Standarddrucker oder ein bestimmter Drucker
-  - **Programm nach dem Speichern starten** – bekommt den Pfad der gespeicherten PDF als Argument, z. B. ein Werkzeug, das aus einem DHL-PDF nur das Versandetikett auf einen Etikettendrucker druckt. Leer lassen = kein Programm.
+  - **Versandetikett** – nach dem Speichern öffnet sich ein Fenster, in dem Sie auf der PDF den Etikettbereich wählen; nur dieser wird auf den gewählten **Etikettendrucker** im gewählten **Format** gedruckt (siehe [Versandetiketten](#versandetiketten-z-b-dhl))
+- **Hinzufügen** fragt, ob der neue Drucker Versandetiketten drucken soll. Bei „Ja“ sind Name („DHL-Etikett“), Dateiname, Etikettendrucker und Format schon vorausgefüllt – ein DYMO und das DHL-Format 2166659 werden automatisch erkannt.
 - **Speichern** übernimmt alles sofort. Wurden Drucker hinzugefügt, umbenannt oder entfernt, richtet die App sie danach in Windows ein (eine Administrator-Abfrage).
 
 ### Tray-Menü
@@ -90,9 +92,26 @@ Je Drucker in `printers`:
 | `open_after_save` | PDF nach dem Speichern öffnen |
 | `print_after_save` | gespeicherte PDF zusätzlich ausdrucken |
 | `print_printer` | Drucker dafür (leer = Windows-Standarddrucker) |
-| `run_after_save` | Programm, das nach dem Speichern mit der PDF als Argument startet (leer = keins) |
+| `label` | Versandetikett: nach dem Speichern Etikettbereich wählen und drucken |
+| `label_printer` | Etikettendrucker dafür |
+| `label_paper` | Papierformat des Etikettendruckers, Name wie im Treiber (leer = dessen Standard) |
 
 Nach Änderungen an Namen oder an der Anzahl der Drucker: `PDF-Ablage.exe sync` als Administrator ausführen oder im Tray-Menü „Drucker prüfen / reparieren …“ wählen.
+
+## Versandetiketten (z. B. DHL)
+
+Versandportale wie DHL liefern das Etikett meist als A4-PDF mit Hinweisen und Einlieferungsbeleg. Mit einem Versandetikett-Drucker kommt nur das Etikett aus dem Etikettendrucker:
+
+1. Einstellungen → **Hinzufügen** → „Soll der neue Drucker Versandetiketten drucken?“ → **Ja**. Speicherort wählen (z. B. Paperless) und **Speichern**.
+2. Im Versandportal das Etikett-PDF auf den Drucker **„DHL-Etikett“** drucken.
+3. Die PDF wird wie gewohnt abgelegt, und das Fenster **„Versandetikett drucken“** öffnet sich: einmal mit der Maus einen Rahmen um das Etikett ziehen. Rechts zeigt die Vorschau das Etikett im Format des Etikettendruckers.
+4. **Etikett drucken**. Der Bereich wird je Drucker gemerkt – beim nächsten Etikett genügt ein Klick.
+
+- **Drehung:** „Automatisch“ dreht ein querliegendes Etikett auf hochkant liegende Etiketten (und umgekehrt); 0°, 90°, 180° und 270° lassen sich fest einstellen.
+- **Schwarz/Weiß schärfen** macht Barcodes auf Thermodruckern klarer.
+- Gedruckt wird in der Auflösung des Etikettendruckers, nicht verkleinert aus der Bildschirmansicht.
+- Ausgelegt für DYMO LabelWriter 5XL mit Etiketten 2166659 (102 × 210 mm, im Treiber „2166659 DHL Labels“). Andere Etikettendrucker gehen genauso, sofern ihr Treiber das Format anbietet.
+- Gemerkte Bereiche: `C:\ProgramData\PDFDrucker\etikett.json`.
 
 ## Dateinamen-Vorlage
 
@@ -205,6 +224,7 @@ PDF-Ablage.exe run                      Empfang ohne Tray
 PDF-Ablage.exe autostart [--aus]
 PDF-Ablage.exe config
 PDF-Ablage.exe print DATEI [DRUCKER]    PDF ausdrucken
+PDF-Ablage.exe etikett DATEI [--drucker-id N]   Versandetikett aus der PDF wählen und drucken
 PDF-Ablage.exe selftest [DRUCKER]       Darstellung/Testdruck prüfen
 PDF-Ablage.exe version
 ```
@@ -219,10 +239,11 @@ PDF-Ablage.exe version
 | `src/config.rs` | Einstellungen (bis zu 5 Drucker), Übernahme alter Einstellungen (mit Tests) |
 | `src/watch.rs` | Empfang über die Named Pipe, Ablage in allen Speicherorten, Neustart leerer Übertragungen, Druck-Warteschlange |
 | `src/spooler.rs` | Druckerliste, Druckaufträge, Dokumentname, Anschlüsse und Treiber |
-| `src/pdf.rs` | PDF rendern (pdfium) und drucken (GDI) |
+| `src/pdf.rs` | PDF rendern (pdfium) und drucken (GDI), Etikettendrucker mit festem Papierformat |
+| `src/label.rs` | Fenster „Versandetikett drucken“: Bereich wählen, Vorschau, Etikettendruck |
 | `src/install.rs` | Drucker in Windows anlegen/umbenennen/reparieren/entfernen, Prüfung, Autostart |
 | `src/update.rs` | Updates über GitHub Releases |
-| `src/logic.rs` | Dateinamen-Vorlage und -Bereinigung, Druckerprüfung, Versionen, Test-PDF (mit Tests) |
+| `src/logic.rs` | Dateinamen-Vorlage und -Bereinigung, Druckerprüfung, Versionen, Test-PDF, Bildausschnitt/Drehung fürs Etikett (mit Tests) |
 | `src/logging.rs` | Protokoll |
 | `installer/pdf-ablage.iss` | Inno-Setup-Installer |
 | `scripts/drucker-defekt-simulieren.ps1` | kaputten Drucker simulieren, Selbstreparatur testen |

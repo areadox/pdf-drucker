@@ -1,16 +1,19 @@
 //! PDF ausdrucken: Seiten mit pdfium rendern und über die Windows-Druckschnittstelle (GDI) ausgeben.
 
-use crate::logic;
+use crate::logic::{self, Image};
+use crate::spooler;
 use crate::util::wide;
 use anyhow::{anyhow, bail, Context, Result};
 use pdfium_render::prelude::*;
 use std::path::Path;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateDCW, DeleteDC, GetDeviceCaps, SetBrushOrgEx, SetStretchBltMode, StretchDIBits, BITMAPINFO, DIB_RGB_COLORS,
-    HALFTONE, HDC, LOGPIXELSX, LOGPIXELSY, PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH,
-    SRCCOPY,
+    CreateDCW, DeleteDC, GetDeviceCaps, SetBrushOrgEx, SetStretchBltMode, StretchDIBits, BITMAPINFO, DEVMODEW,
+    DIB_RGB_COLORS, DMORIENT_PORTRAIT, DM_IN_BUFFER, DM_ORIENTATION, DM_OUT_BUFFER, DM_PAPERSIZE, HALFTONE, HDC,
+    HORZRES, LOGPIXELSX, LOGPIXELSY, PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH, SRCCOPY,
+    VERTRES,
 };
+use windows_sys::Win32::Graphics::Printing::DocumentPropertiesW;
 use windows_sys::Win32::Storage::Xps::{AbortDoc, EndDoc, EndPage, StartDocW, StartPage, DOCINFOW};
 
 const MAX_DPI: i32 = 300;
@@ -46,6 +49,27 @@ impl PdfPrinter {
     pub fn page_count(&self, path: &Path) -> Result<usize> {
         let doc = self.pdfium.load_pdf_from_file(path, None).map_err(pe)?;
         Ok(doc.pages().len() as usize)
+    }
+
+    /// Größe der Seite `index` in Punkten (1/72 Zoll) und die Seitenzahl des Dokuments.
+    pub fn page_size(&self, path: &Path, index: usize) -> Result<((f32, f32), usize)> {
+        let doc = self.load(path)?;
+        let page = doc.pages().get(index as u16).map_err(pe)?;
+        Ok(((page.width().value, page.height().value), doc.pages().len() as usize))
+    }
+
+    /// Stellt die Seite `index` mit `scale` Pixeln je Punkt dar.
+    pub fn render_page(&self, path: &Path, index: usize, scale: f32) -> Result<Image> {
+        let doc = self.load(path)?;
+        let page = doc.pages().get(index as u16).map_err(pe)?;
+        let bitmap = page.render_with_config(&PdfRenderConfig::new().scale_page_by_factor(scale)).map_err(pe)?;
+        to_image(&bitmap).with_context(|| format!("Seite {} konnte nicht dargestellt werden.", index + 1))
+    }
+
+    fn load(&self, path: &Path) -> Result<PdfDocument<'_>> {
+        self.pdfium
+            .load_pdf_from_file(path, None)
+            .map_err(|e| anyhow!("PDF konnte nicht geöffnet werden: {e:?}"))
     }
 
     /// Druckt alle Seiten auf `printer`. Gibt die Seitenzahl zurück.
@@ -90,18 +114,9 @@ impl PdfPrinter {
             let mut pages = 0;
             for page in doc.pages().iter() {
                 let bitmap = page.render_with_config(&config).map_err(pe)?;
-                let (w, h) = (bitmap.width() as usize, bitmap.height() as usize);
-                let raw = bitmap.as_raw_bytes();
-                let raw: &[u8] = &raw;
-                if w == 0 || h == 0 || raw.len() < w * h * 4 {
+                let Some(Image { w, h, px }) = to_image(&bitmap) else {
                     bail!("Seite {} konnte nicht dargestellt werden.", pages + 1);
-                }
-                let stride = raw.len() / h;
-                let mut px = Vec::with_capacity(w * h);
-                for row in 0..h {
-                    let line = &raw[row * stride..row * stride + w * 4];
-                    px.extend(line.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])));
-                }
+                };
                 // Querformat-Seite auf Hochformat-Papier (oder umgekehrt) drehen
                 let (w, h, px) = if (w > h) != (paper_w > paper_h) { logic::rotate90(w, h, &px) } else { (w, h, px) };
                 let (x, y, dw, dh) = logic::fit_on_paper(paper_w, paper_h, off_x, off_y, w, h);
@@ -154,6 +169,134 @@ impl PdfPrinter {
                 Err(e)
             }
         }
+    }
+}
+
+/// pdfium-Bild in 32-Bit-Pixel umwandeln (`None` bei leerem oder unvollständigem Bild).
+fn to_image(bitmap: &PdfBitmap) -> Option<Image> {
+    let (w, h) = (bitmap.width() as usize, bitmap.height() as usize);
+    let raw = bitmap.as_raw_bytes();
+    let raw: &[u8] = &raw;
+    if w == 0 || h == 0 || raw.len() < w * h * 4 {
+        return None;
+    }
+    let stride = raw.len() / h;
+    let mut px = Vec::with_capacity(w * h);
+    for row in 0..h {
+        let line = &raw[row * stride..row * stride + w * 4];
+        px.extend(line.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])));
+    }
+    Some(Image { w, h, px })
+}
+
+/// Gibt ein Bild mit StretchDIBits aus (Ziel in Gerätekoordinaten).
+///
+/// # Safety
+/// `dc` muss ein gültiger Gerätekontext sein.
+pub unsafe fn draw_image(dc: HDC, img: &Image, x: i32, y: i32, w: i32, h: i32) -> bool {
+    let mut bmi: BITMAPINFO = std::mem::zeroed();
+    bmi.bmiHeader.biSize = std::mem::size_of_val(&bmi.bmiHeader) as u32;
+    bmi.bmiHeader.biWidth = img.w as i32;
+    bmi.bmiHeader.biHeight = -(img.h as i32); // von oben nach unten
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    SetStretchBltMode(dc, HALFTONE);
+    SetBrushOrgEx(dc, 0, 0, null_mut());
+    StretchDIBits(
+        dc,
+        x,
+        y,
+        w,
+        h,
+        0,
+        0,
+        img.w as i32,
+        img.h as i32,
+        img.px.as_ptr() as *const _,
+        &bmi,
+        DIB_RGB_COLORS,
+        SRCCOPY,
+    ) != 0
+}
+
+/// Drucker mit fest eingestelltem Papierformat, z. B. ein Etikettendrucker mit DHL-Etiketten.
+pub struct LabelPrinter {
+    dc: Dc,
+    name: String,
+    /// Bedruckbare Fläche in Gerätepixeln
+    pub width: i32,
+    pub height: i32,
+}
+
+impl LabelPrinter {
+    /// Öffnet `printer` mit dem Papierformat `paper` (Name wie im Treiber, "" = Standard des Druckers).
+    pub fn open(printer: &str, paper: &str) -> Result<Self> {
+        let devmode = if paper.trim().is_empty() { None } else { devmode_with_paper(printer, paper) };
+        if !paper.trim().is_empty() && devmode.is_none() {
+            log_warn!("Papierformat „{paper}“ bei {printer} nicht gefunden, nutze das Standardformat.");
+        }
+        let dm_ptr = devmode.as_ref().map_or(null(), |b| b.as_ptr() as *const DEVMODEW);
+        let hdc = unsafe { CreateDCW(wide("WINSPOOL").as_ptr(), wide(printer).as_ptr(), null(), dm_ptr) };
+        if hdc.is_null() {
+            bail!("Drucker '{printer}' ist nicht erreichbar.");
+        }
+        let dc = Dc(hdc);
+        let (width, height) = unsafe { (GetDeviceCaps(dc.0, HORZRES as _), GetDeviceCaps(dc.0, VERTRES as _)) };
+        if width <= 0 || height <= 0 {
+            bail!("Drucker '{printer}' meldet kein Papierformat.");
+        }
+        Ok(Self { dc, name: printer.to_string(), width, height })
+    }
+
+    /// Druckt `img` zentriert und so groß wie möglich auf eine Seite.
+    pub fn print(&self, img: &Image, doc_name: &str) -> Result<()> {
+        let name = wide(doc_name);
+        let info = DOCINFOW {
+            cbSize: std::mem::size_of::<DOCINFOW>() as i32,
+            lpszDocName: name.as_ptr(),
+            lpszOutput: null(),
+            lpszDatatype: null(),
+            fwType: 0,
+        };
+        let printer = &self.name;
+        unsafe {
+            if StartDocW(self.dc.0, &info) <= 0 {
+                bail!("Druckauftrag auf '{printer}' konnte nicht gestartet werden.");
+            }
+            let (x, y, w, h) = logic::fit_in(self.width, self.height, img.w, img.h);
+            let ok = StartPage(self.dc.0) > 0 && draw_image(self.dc.0, img, x, y, w, h) && EndPage(self.dc.0) > 0;
+            if !ok {
+                AbortDoc(self.dc.0);
+                bail!("Das Etikett konnte nicht an '{printer}' übergeben werden.");
+            }
+            EndDoc(self.dc.0);
+        }
+        Ok(())
+    }
+}
+
+/// Druckereinstellungen (DEVMODE) mit dem Papierformat `paper` im Hochformat.
+fn devmode_with_paper(printer: &str, paper: &str) -> Option<Vec<u64>> {
+    let paper_id = spooler::papers(printer).into_iter().find(|(_, n)| n == paper)?.0;
+    let p = spooler::Printer::open(printer)?;
+    let name = wide(printer);
+    unsafe {
+        let size = DocumentPropertiesW(null_mut(), p.handle(), name.as_ptr(), null_mut(), null(), 0);
+        if size <= 0 {
+            return None;
+        }
+        let mut buf = vec![0u64; (size as usize).div_ceil(8)];
+        let dm = buf.as_mut_ptr() as *mut DEVMODEW;
+        if DocumentPropertiesW(null_mut(), p.handle(), name.as_ptr(), dm, null(), DM_OUT_BUFFER) < 0 {
+            return None;
+        }
+        (*dm).dmFields |= DM_PAPERSIZE | DM_ORIENTATION;
+        (*dm).Anonymous1.Anonymous1.dmPaperSize = paper_id as i16;
+        (*dm).Anonymous1.Anonymous1.dmOrientation = DMORIENT_PORTRAIT as i16;
+        if DocumentPropertiesW(null_mut(), p.handle(), name.as_ptr(), dm, dm, DM_IN_BUFFER | DM_OUT_BUFFER) < 0 {
+            return None;
+        }
+        Some(buf)
     }
 }
 
