@@ -13,10 +13,17 @@ pub struct UpdateInfo {
     pub notes: String,
 }
 
+/// Versuche für den Download, falls die Verbindung abbricht oder hängt
+const DOWNLOAD_ATTEMPTS: u32 = 3;
+
 fn agent() -> ureq::Agent {
+    // Keine Gesamtzeit für die Anfrage: Bei langsamer Verbindung dauert der Download des Setups
+    // länger als eine Minute. Abgebrochen wird nur, wenn der Aufbau oder die Übertragung hängt.
     ureq::AgentBuilder::new()
         .redirects(0) // Weiterleitungen selbst folgen, damit der Token nicht an fremde Server geht
-        .timeout(Duration::from_secs(60))
+        .timeout_connect(Duration::from_secs(20))
+        .timeout_read(Duration::from_secs(60))
+        .timeout_write(Duration::from_secs(60))
         .user_agent(&format!("{APP_NAME}/{APP_VERSION}"))
         .build()
 }
@@ -61,31 +68,50 @@ pub fn check_update(cfg: &Config) -> Result<Option<UpdateInfo>> {
     }))
 }
 
-/// Lädt das Setup und startet es still. Das Setup wartet, bis PDF-Ablage beendet ist,
-/// installiert die neue Version und startet sie wieder.
-pub fn download_and_run(info: &UpdateInfo, cfg: &Config) -> Result<()> {
-    let agent = agent();
-    let mut resp = get(&agent, &info.url, &cfg.github_token, "application/octet-stream")?;
+/// Lädt das Setup nach `setup` und prüft es (Größe, EXE-Kennung).
+fn download(agent: &ureq::Agent, info: &UpdateInfo, cfg: &Config, setup: &std::path::Path) -> Result<()> {
+    let mut resp = get(agent, &info.url, &cfg.github_token, "application/octet-stream")?;
     if (300..400).contains(&resp.status()) {
+        // Die Weiterleitung ist nur kurz gültig, daher bei jedem Versuch neu anfragen
         let location = resp.header("location").context("Download-Weiterleitung ohne Ziel")?.to_string();
-        resp = get(&agent, &location, "", "application/octet-stream")?;
+        resp = get(agent, &location, "", "application/octet-stream")?;
     }
-
-    let setup = std::env::temp_dir().join(format!("PDF-Ablage-Setup-{}.exe", info.version));
     {
-        let mut file = std::fs::File::create(&setup)?;
-        std::io::copy(&mut resp.into_reader(), &mut file)?;
+        let mut file = std::fs::File::create(setup)?;
+        std::io::copy(&mut resp.into_reader(), &mut file).context("Download abgebrochen")?;
     }
     let data_ok = (|| -> std::io::Result<bool> {
-        let size = std::fs::metadata(&setup)?.len();
+        let size = std::fs::metadata(setup)?.len();
         let mut head = [0u8; 2];
-        std::io::Read::read_exact(&mut std::fs::File::open(&setup)?, &mut head)?;
+        std::io::Read::read_exact(&mut std::fs::File::open(setup)?, &mut head)?;
         Ok(size > 0 && info.size.map_or(true, |s| s == size) && &head == b"MZ")
     })()
     .unwrap_or(false);
     if !data_ok {
-        let _ = std::fs::remove_file(&setup);
         bail!("Der Download ist unvollständig oder beschädigt.");
+    }
+    Ok(())
+}
+
+/// Lädt das Setup (bei Abbruch bis zu dreimal) und startet es still. Das Setup wartet, bis
+/// PDF-Ablage beendet ist, installiert die neue Version und startet sie wieder.
+pub fn download_and_run(info: &UpdateInfo, cfg: &Config) -> Result<()> {
+    let agent = agent();
+    let setup = std::env::temp_dir().join(format!("PDF-Ablage-Setup-{}.exe", info.version));
+    let mut attempt = 1;
+    loop {
+        match download(&agent, info, cfg, &setup) {
+            Ok(()) => break,
+            Err(e) => {
+                let _ = std::fs::remove_file(&setup);
+                if attempt >= DOWNLOAD_ATTEMPTS {
+                    return Err(e.context(format!("Download nach {DOWNLOAD_ATTEMPTS} Versuchen fehlgeschlagen")));
+                }
+                log_warn!("Update-Download, Versuch {attempt} fehlgeschlagen: {e:#} – neuer Versuch …");
+                std::thread::sleep(Duration::from_secs(3 * attempt as u64));
+                attempt += 1;
+            }
+        }
     }
 
     const DETACHED_PROCESS: u32 = 0x0000_0008;
