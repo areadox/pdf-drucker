@@ -51,6 +51,7 @@ Sie können **bis zu fünf PDF-Drucker** einrichten, jeder mit eigenem Namen, ei
   - **Dateiname** – Vorlage mit Platzhaltern, siehe unten
   - **PDF nach dem Speichern öffnen**
   - **PDF zusätzlich ausdrucken auf:** Windows-Standarddrucker oder ein bestimmter Drucker
+  - **Programm nach dem Speichern starten** – bekommt den Pfad der gespeicherten PDF als Argument, z. B. ein Werkzeug, das aus einem DHL-PDF nur das Versandetikett auf einen Etikettendrucker druckt. Leer lassen = kein Programm.
 - **Speichern** übernimmt alles sofort. Wurden Drucker hinzugefügt, umbenannt oder entfernt, richtet die App sie danach in Windows ein (eine Administrator-Abfrage).
 
 ### Tray-Menü
@@ -89,6 +90,7 @@ Je Drucker in `printers`:
 | `open_after_save` | PDF nach dem Speichern öffnen |
 | `print_after_save` | gespeicherte PDF zusätzlich ausdrucken |
 | `print_printer` | Drucker dafür (leer = Windows-Standarddrucker) |
+| `run_after_save` | Programm, das nach dem Speichern mit der PDF als Argument startet (leer = keins) |
 
 Nach Änderungen an Namen oder an der Anzahl der Drucker: `PDF-Ablage.exe sync` als Administrator ausführen oder im Tray-Menü „Drucker prüfen / reparieren …“ wählen.
 

@@ -74,6 +74,9 @@ pub struct PrinterConfig {
     /// Gespeicherte PDF zusätzlich ausdrucken ("" = Windows-Standarddrucker)
     pub print_after_save: bool,
     pub print_printer: String,
+    /// Programm, das nach dem Speichern mit der PDF als Argument gestartet wird ("" = keins),
+    /// z. B. ein Werkzeug, das aus einem DHL-PDF das Versandetikett druckt.
+    pub run_after_save: String,
 }
 
 impl PrinterConfig {
@@ -89,6 +92,7 @@ impl PrinterConfig {
             open_after_save: false,
             print_after_save: false,
             print_printer: String::new(),
+            run_after_save: String::new(),
         }
     }
 
@@ -324,6 +328,7 @@ mod tests {
         // Ältere Konfiguration ohne extra_dirs
         let alt = parse(r#"{"printers":[{"id":1,"name":"A","target_dir":"C:\\Ablage"}]}"#);
         assert_eq!(alt.printers[0].all_dirs(), vec![r"C:\Ablage"]);
+        assert_eq!(alt.printers[0].run_after_save, "");
         assert!(same_dir(r"C:\X\", r"c:\x"));
     }
 

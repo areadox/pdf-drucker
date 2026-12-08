@@ -44,6 +44,8 @@ const IDC_TARGET: i32 = 116;
 const IDC_SAVE: i32 = 120;
 const IDC_CLOSE: i32 = 121;
 const IDC_STATUS: i32 = 122;
+const IDC_RUN: i32 = 123;
+const IDC_RUN_PICK: i32 = 124;
 const IDC_LABEL: i32 = 0xFFFF;
 
 // Stile und Meldungen der Standard-Steuerelemente
@@ -141,6 +143,7 @@ impl Settings {
         p.print_after_save = checked(h, IDC_PRINT);
         let sel = send(h, IDC_TARGET, CB_GETCURSEL, 0, 0);
         p.print_printer = if sel <= 0 { String::new() } else { targets.get(sel as usize - 1).cloned().unwrap_or_default() };
+        p.run_after_save = text(h, IDC_RUN).trim().trim_matches('"').to_string();
     }
 
     /// Felder mit dem gewählten Drucker füllen.
@@ -153,6 +156,7 @@ impl Settings {
         set_text(h, IDC_PATTERN, &p.filename_pattern);
         set_checked(h, IDC_OPEN, p.open_after_save);
         set_checked(h, IDC_PRINT, p.print_after_save);
+        set_text(h, IDC_RUN, &p.run_after_save);
 
         // Druckerauswahl: Standarddrucker + echte Drucker (keine PDF-Ablage-Drucker)
         let own: Vec<String> = self.working.iter().map(|w| w.name.clone()).collect();
@@ -260,6 +264,9 @@ fn validate(working: &[PrinterConfig], saved: &Config) -> Result<(), String> {
         if let Some(msg) = logic::pattern_problem(&p.filename_pattern) {
             return Err(format!("„{}“: {msg}", p.name));
         }
+        if !p.run_after_save.is_empty() && !std::path::Path::new(&p.run_after_save).is_file() {
+            return Err(format!("„{}“: Das Programm {} wurde nicht gefunden.", p.name, p.run_after_save));
+        }
         // Name darf nicht zu einem fremden Drucker gehören
         if let Some(port) = spooler::port_name(&p.name) {
             if !config::is_our_port(&port) && !saved.is_own_printer(&p.name) {
@@ -317,6 +324,20 @@ fn save() {
     };
     set_text(hwnd, IDC_STATUS, status);
     with(|st| st.refresh());
+}
+
+fn pick_program() {
+    let Some(hwnd) = with(|st| st.hwnd) else { return };
+    let current = text(hwnd, IDC_RUN);
+    let mut dlg = rfd::FileDialog::new()
+        .set_title("Programm wählen, das nach dem Speichern die PDF bekommt")
+        .add_filter("Programme", &["exe", "bat", "cmd"]);
+    if let Some(dir) = std::path::Path::new(current.trim().trim_matches('"')).parent().filter(|d| d.is_dir()) {
+        dlg = dlg.set_directory(dir);
+    }
+    if let Some(f) = dlg.pick_file() {
+        set_text(hwnd, IDC_RUN, &f.to_string_lossy());
+    }
 }
 
 fn pick_folder(start: &str) -> Option<String> {
@@ -424,6 +445,7 @@ fn on_command(hwnd: HWND, id: i32, code: u32) {
             }
         }
         (IDC_DIR_REMOVE, BN_CLICKED) => remove_dir(),
+        (IDC_RUN_PICK, BN_CLICKED) => pick_program(),
         (IDC_SAVE, BN_CLICKED) | (IDOK, _) => save(),
         (IDC_CLOSE, BN_CLICKED) | (IDCANCEL, _) => close(hwnd),
         _ => {}
@@ -498,7 +520,7 @@ pub fn open(cfg: Arc<Mutex<Config>>, on_saved: Option<Hook>, standalone: bool) {
         let font = CreateFontIndirectW(&ncm.lfMessageFont);
 
         let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-        let mut rect = RECT { left: 0, top: 0, right: sc(660), bottom: sc(420) };
+        let mut rect = RECT { left: 0, top: 0, right: sc(660), bottom: sc(480) };
         AdjustWindowRectEx(&mut rect, style, 0, 0);
         let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
         let x = ((GetSystemMetrics(SM_CXSCREEN) - w) / 2).max(0);
@@ -531,9 +553,9 @@ pub fn open(cfg: Arc<Mutex<Config>>, on_saved: Option<Hook>, standalone: bool) {
 
         // Links: Druckerliste
         ctl("STATIC", "PDF-Drucker (höchstens 5):", 0, 0, (12, 12, 190, 18), IDC_LABEL);
-        ctl("LISTBOX", "", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, WS_EX_CLIENTEDGE, (12, 32, 190, 334), IDC_LIST);
-        ctl("BUTTON", "Hinzufügen", WS_TABSTOP, 0, (12, 374, 93, 28), IDC_ADD);
-        ctl("BUTTON", "Entfernen", WS_TABSTOP, 0, (109, 374, 93, 28), IDC_REMOVE);
+        ctl("LISTBOX", "", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, WS_EX_CLIENTEDGE, (12, 32, 190, 394), IDC_LIST);
+        ctl("BUTTON", "Hinzufügen", WS_TABSTOP, 0, (12, 434, 93, 28), IDC_ADD);
+        ctl("BUTTON", "Entfernen", WS_TABSTOP, 0, (109, 434, 93, 28), IDC_REMOVE);
 
         // Rechts: Einstellungen des gewählten Druckers
         let x = 220;
@@ -549,11 +571,14 @@ pub fn open(cfg: Arc<Mutex<Config>>, on_saved: Option<Hook>, standalone: bool) {
         ctl("BUTTON", "PDF nach dem Speichern öffnen (aus dem Hauptordner)", WS_TABSTOP | BS_AUTOCHECKBOX, 0, (x, 252, 428, 22), IDC_OPEN);
         ctl("BUTTON", "PDF zusätzlich ausdrucken auf:", WS_TABSTOP | BS_AUTOCHECKBOX, 0, (x, 280, 428, 22), IDC_PRINT);
         ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, 0, (x + 20, 306, 408, 240), IDC_TARGET);
+        ctl("STATIC", "Programm nach dem Speichern starten (bekommt die PDF, leer = keins):", 0, 0, (x, 342, 428, 18), IDC_LABEL);
+        ctl("EDIT", "", WS_TABSTOP | ES_AUTOHSCROLL, WS_EX_CLIENTEDGE, (x, 364, 338, 24), IDC_RUN);
+        ctl("BUTTON", "Durchsuchen …", WS_TABSTOP, 0, (x + 344, 362, 84, 28), IDC_RUN_PICK);
 
         // Unten
-        ctl("STATIC", "", 0, 0, (x, 342, 428, 20), IDC_STATUS);
-        ctl("BUTTON", "Speichern", WS_TABSTOP | BS_DEFPUSHBUTTON, 0, (x + 254, 374, 84, 28), IDC_SAVE);
-        ctl("BUTTON", "Schließen", WS_TABSTOP, 0, (x + 344, 374, 84, 28), IDC_CLOSE);
+        ctl("STATIC", "", 0, 0, (x, 402, 428, 20), IDC_STATUS);
+        ctl("BUTTON", "Speichern", WS_TABSTOP | BS_DEFPUSHBUTTON, 0, (x + 254, 434, 84, 28), IDC_SAVE);
+        ctl("BUTTON", "Schließen", WS_TABSTOP, 0, (x + 344, 434, 84, 28), IDC_CLOSE);
 
         let working = cfg.lock().map(|c| c.printers.clone()).unwrap_or_default();
         SETTINGS.with(|s| {
