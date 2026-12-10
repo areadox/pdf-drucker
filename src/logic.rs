@@ -464,6 +464,47 @@ pub fn looks_like_label_printer(name: &str) -> bool {
         .any(|k| n.contains(k))
 }
 
+/// Nur Buchstaben und Ziffern, klein geschrieben ("99012 Large Address" -> "99012largeaddress").
+fn squash(s: &str) -> String {
+    s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+/// Bekannte Artikelnummern von DYMO (EU-Nummer der Rolle -> Nummer im Formatnamen des Treibers).
+const ROLL_SKUS: [(&str, &str); 1] = [("S0722400", "99012")];
+
+/// Papierformat des Treibers zur eingelegten Rolle, wie DYMO Connect sie meldet
+/// (z. B. sku "S0722400", name "LargeAddressS0722400" -> "99012 Large Address").
+///
+/// Reihenfolge: Artikelnummer im Formatnamen, bekannte Artikelnummer, dann gleiche Bezeichnung
+/// ohne Nummern. Passt nichts eindeutig, `None` – dann gilt das Standardformat des Druckers.
+pub fn match_roll(papers: &[String], sku: &str, name: &str) -> Option<String> {
+    let sku = sku.trim();
+    let number = |p: &str| p.split_whitespace().next().unwrap_or("").to_string();
+    // 1. Artikelnummer steht so im Formatnamen ("2166659 DHL Labels")
+    if !sku.is_empty() {
+        if let Some(p) = papers.iter().find(|p| number(p).eq_ignore_ascii_case(sku)) {
+            return Some(p.clone());
+        }
+    }
+    // 2. Bekannte EU-Artikelnummer
+    if let Some((_, num)) = ROLL_SKUS.iter().find(|(s, _)| s.eq_ignore_ascii_case(sku)) {
+        if let Some(p) = papers.iter().find(|p| number(p) == *num) {
+            return Some(p.clone());
+        }
+    }
+    // 3. Gleiche Bezeichnung ohne Nummern ("LargeAddressS0722400" ~ "99012 Large Address")
+    let letters = |s: &str| squash(s).chars().filter(|c| c.is_alphabetic()).collect::<String>();
+    let wanted = letters(&name.to_lowercase().replace(&sku.to_lowercase(), ""));
+    if wanted.len() < 3 {
+        return None;
+    }
+    let hits: Vec<&String> = papers.iter().filter(|p| letters(p) == wanted).collect();
+    match hits.as_slice() {
+        [one] => Some((*one).clone()),
+        _ => None,
+    }
+}
+
 /// Sieht der Seitentext nach einer Internetmarke aus? „Deutsche Post“ ist in den PDFs der Post
 /// meist eine Grafik; als Text stehen dort aber „IM“ mit Datum (z. B. „IM 24.09.26“) und der
 /// hexadezimale Markencode in Gruppen wie „A0 0644 5279“ (mindestens zwei solche Zeilen).
@@ -885,6 +926,26 @@ mod tests {
         assert!(is_pdf_driver("Microsoft Print To PDF"));
         assert!(!is_pdf_driver("PDF Printer Print"));
         assert!(!is_pdf_driver("Microsoft XPS Document Writer"));
+    }
+
+    #[test]
+    fn rolle_zuordnen() {
+        let papers: Vec<String> = ["30252 Address", "99012 Large Address", "2166659 DHL Labels", "1744907 4 in x 6 in"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        // So meldet DYMO Connect die 99012-Rolle
+        assert_eq!(match_roll(&papers, "S0722400", "LargeAddressS0722400").as_deref(), Some("99012 Large Address"));
+        // Unbekannte EU-Nummer, aber gleiche Bezeichnung
+        assert_eq!(match_roll(&papers, "S0999999", "LargeAddressS0999999").as_deref(), Some("99012 Large Address"));
+        assert_eq!(match_roll(&papers, "S0888888", "Address").as_deref(), Some("30252 Address"));
+        // Artikelnummer steht im Formatnamen
+        assert_eq!(match_roll(&papers, "2166659", "irgendwas").as_deref(), Some("2166659 DHL Labels"));
+        assert_eq!(match_roll(&papers, "", "DHLLabels").as_deref(), Some("2166659 DHL Labels"));
+        // Nichts Passendes oder zu wenig Information
+        assert_eq!(match_roll(&papers, "S0123456", "NameBadge"), None);
+        assert_eq!(match_roll(&papers, "", ""), None);
+        assert_eq!(match_roll(&[], "S0722400", "LargeAddressS0722400"), None);
     }
 
     #[test]

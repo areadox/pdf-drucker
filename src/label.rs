@@ -701,6 +701,36 @@ fn printer_info(printer: &str, paper: &str) -> String {
     format!("{printer}\n{format}")
 }
 
+/// Papierformat für den Druck: das eingestellte, oder bei „Automatisch“ (leer) das Format der
+/// eingelegten Rolle, sofern der Drucker sie erkennt (DYMO 550/5XL über DYMO Connect). Sonst
+/// leer = Standardformat des Druckers.
+fn paper_for(printer: &str, setting: &str) -> String {
+    if !setting.trim().is_empty() {
+        return setting.to_string();
+    }
+    let Some(roll) = crate::dymo::loaded_roll(printer) else { return String::new() };
+    let papers: Vec<String> = crate::spooler::papers(printer).into_iter().map(|(_, n)| n).collect();
+    match logic::match_roll(&papers, &roll.sku, &roll.name) {
+        Some(paper) => {
+            log_info!(
+                "Eingelegte Rolle in {printer}: {} ({}, noch {} Etiketten) -> Format „{paper}“",
+                roll.name,
+                roll.sku,
+                roll.remaining.map_or("?".into(), |n| n.to_string())
+            );
+            paper
+        }
+        None => {
+            log_warn!(
+                "Eingelegte Rolle in {printer} ({} / {}) passt zu keinem Format des Treibers – nehme das Standardformat.",
+                roll.name,
+                roll.sku
+            );
+            String::new()
+        }
+    }
+}
+
 /// Befehl `etikett DATEI [--drucker-id N]`: Fenster zur Bereichsauswahl öffnen.
 pub fn run(file: &str, printer_id: Option<u8>) -> Result<i32> {
     let path = PathBuf::from(file);
@@ -710,7 +740,8 @@ pub fn run(file: &str, printer_id: Option<u8>) -> Result<i32> {
     let p = find_printer(printer_id)?;
     let pdf = PdfPrinter::new()?;
     let data = pdf::read_pdf(&path)?;
-    let printer = LabelPrinter::open(&p.label_printer, &p.label_paper)
+    let paper = paper_for(&p.label_printer, &p.label_paper);
+    let printer = LabelPrinter::open(&p.label_printer, &paper)
         .with_context(|| tr!("Etikettendrucker „{}“", "Label printer “{}”", p.label_printer))?;
 
     // Internetmarken erkennen
@@ -732,7 +763,7 @@ pub fn run(file: &str, printer_id: Option<u8>) -> Result<i32> {
             mem: load_memory(&p.id.to_string()),
             pdf,
             printer,
-            printer_info: printer_info(&p.label_printer, &p.label_paper),
+            printer_info: printer_info(&p.label_printer, &paper),
             page: first_stamp_page,
             pages,
             view_img: Image::default(),

@@ -58,7 +58,7 @@ Sie können **bis zu fünf PDF-Drucker** einrichten, jeder mit eigenem Namen, ei
   - **PDF nach dem Speichern öffnen**
   - **PDF zusätzlich ausdrucken:** bis zu 4 Ausdrucke, je Zeile **Drucker** (Windows-Standarddrucker oder ein bestimmter), **Papierfach** („automatisch“ oder ein Fach des Druckers) und **Anzahl** (1–9). Zeilen mit „– kein Ausdruck –“ entfallen. Beispiel Rechnung: Zeile 1 Briefpapier aus Fach 1, Zeile 2 Durchschlag aus Fach 2, Zeile 3 Ablage aus Fach 3.
   - **Versandetikett** – nach dem Speichern öffnet sich ein Fenster, in dem Sie auf der PDF den Etikettbereich wählen; nur dieser wird auf den gewählten **Etikettendrucker** im gewählten **Format** gedruckt (siehe [Versandetiketten](#versandetiketten-z-b-dhl))
-- **Hinzufügen** fragt, ob der neue Drucker Versandetiketten drucken soll. Bei „Ja“ sind Name („DHL-Etikett“), Dateiname, Etikettendrucker und Format schon vorausgefüllt – ein DYMO wird automatisch erkannt, als Format ist „Standardformat des Druckers“ gewählt, also die eingelegte Rolle, wie in Windows eingestellt.
+- **Hinzufügen** fragt, ob der neue Drucker Versandetiketten drucken soll. Bei „Ja“ sind Name („DHL-Etikett“), Dateiname, Etikettendrucker und Format schon vorausgefüllt – ein DYMO wird automatisch erkannt, als Format ist „Automatisch (eingelegte Rolle)“ gewählt (siehe unten).
 - **Speichern** übernimmt alles sofort. Wurden Drucker hinzugefügt, umbenannt oder entfernt, richtet die App sie danach in Windows ein (eine Administrator-Abfrage).
 
 ### Tray-Menü
@@ -103,7 +103,7 @@ Je Drucker in `printers`:
 | `print_printer` | Drucker des ersten Ausdrucks – nur für ältere Versionen; ältere Einstellungen werden beim Start in `prints` übernommen |
 | `label` | Versandetikett: nach dem Speichern Etikettbereich wählen und drucken |
 | `label_printer` | Etikettendrucker dafür |
-| `label_paper` | Papierformat des Etikettendruckers, Name wie im Treiber (leer = dessen Standard, also die in Windows eingestellte Rolle); gilt auch für Internetmarken |
+| `label_paper` | Papierformat des Etikettendruckers, Name wie im Treiber (leer = automatisch: eingelegte Rolle bei DYMO 550/5XL, sonst Standardformat aus Windows); gilt auch für Internetmarken |
 
 Nach Änderungen an Namen oder an der Anzahl der Drucker: `PDF-Ablage.exe sync` als Administrator ausführen oder im Tray-Menü „Drucker prüfen / reparieren …“ wählen.
 
@@ -124,6 +124,7 @@ Versandportale wie DHL liefern das Etikett meist als A4-PDF mit Hinweisen und Ei
 - Lässt sich die PDF nicht darstellen (z. B. beschädigt), erscheint eine Fehlermeldung.
 - Der Etikettendrucker wird nur für den Druck selbst kurz geöffnet – nie mehrfach gleichzeitig (das brachte den DYMO-Treiber in eine Störung).
 - Das gewählte Format bekommt der Treiber als Nummer und als Name, damit er nicht beim Standardformat bleibt. Im Protokoll steht bei jedem Etikettdruck, welches Format verwendet wurde und wie groß die bedruckbare Fläche ist.
+- **Format „Automatisch (eingelegte Rolle)“:** Ein DYMO LabelWriter 550, 550 Turbo oder 5XL erkennt seine Rolle selbst. PDF-Ablage fragt sie vor jedem Etikettdruck über DYMO Connect ab und nimmt das passende Format des Treibers – beim Rollenwechsel (z. B. DHL-Rolle ↔ 99012 für Internetmarken) muss nichts umgestellt werden. Dafür muss DYMO Connect installiert sein; dessen Webdienst (`DYMO.WebApi.Win.Host.exe`) startet PDF-Ablage bei Bedarf selbst. Im Protokoll steht, welche Rolle erkannt und welches Format genommen wurde. Bei anderen Etikettendruckern (z. B. LabelWriter 450, der seine Rolle nicht kennt) oder ohne DYMO Connect gilt das Standardformat, das in Windows unter *Druckeinstellungen* eingestellt ist.
 - Gemerkte Bereiche: `C:\ProgramData\PDFDrucker\etikett.json`.
 
 ### Internetmarken
@@ -213,7 +214,7 @@ In den Einstellungen bei „PDF zusätzlich ausdrucken“ in jeder Zeile einen e
 Setup und Programm sind nicht signiert. Bei SmartScreen „Weitere Informationen“ → „Trotzdem ausführen“. Meldet Defender einen Fund, ist das ein Fehlalarm; Sie können ihn unter [microsoft.com/wdsi/filesubmission](https://www.microsoft.com/en-us/wdsi/filesubmission) melden.
 
 **Der Etikettendrucker blinkt bzw. Windows meldet eine Störung.**
-Meist passt das gewählte Format nicht zur eingelegten Rolle – ein DYMO LabelWriter 550/5XL erkennt seine Rolle und lehnt andere Formate ab. In den Einstellungen das Format der eingelegten Rolle wählen. Im Protokoll steht bei jedem Etikettdruck, mit welchem Format und welcher Größe gedruckt wurde. Steht im Protokoll „Treiber übernimmt das Format … nicht“, setzt der Treiber das gewählte Format nicht um: Dann in Windows unter *Drucker → Druckeinstellungen* des Etikettendruckers das Format der eingelegten Rolle als Standard einstellen und in PDF-Ablage „Standardformat des Druckers“ wählen. Druckt der Etikettendrucker auch aus der Software des Herstellers (z. B. DYMO Connect) nicht, liegt es am Drucker selbst: Warteschlange leeren, Rolle neu einlegen, Drucker aus- und einschalten.
+Meist passt das gewählte Format nicht zur eingelegten Rolle – ein DYMO LabelWriter 550/5XL erkennt seine Rolle und lehnt andere Formate ab. Beim 550/5XL das Format auf „Automatisch (eingelegte Rolle)“ stellen, sonst das Format der eingelegten Rolle wählen. Im Protokoll steht bei jedem Etikettdruck, mit welchem Format und welcher Größe gedruckt wurde. Steht im Protokoll „Treiber übernimmt das Format … nicht“, setzt der Treiber das gewählte Format nicht um: Dann in Windows unter *Drucker → Druckeinstellungen* des Etikettendruckers das Format der eingelegten Rolle als Standard einstellen und in PDF-Ablage „Automatisch (eingelegte Rolle)“ wählen. Druckt der Etikettendrucker auch aus der Software des Herstellers (z. B. DYMO Connect) nicht, liegt es am Drucker selbst: Warteschlange leeren, Rolle neu einlegen, Drucker aus- und einschalten.
 
 **Wo finde ich Details?**
 Im Protokoll: Tray-Menü → „Protokoll öffnen“ bzw. `C:\ProgramData\PDFDrucker\pdf_drucker.log`. Dort stehen jede gespeicherte PDF, jede Druckerprüfung mit gefundenen Problemen und das Ergebnis jeder Reparatur. Wird das Protokoll größer als 2 MB, wird es beim nächsten Start nach `pdf_drucker.old.log` verschoben. Mit `PDF-Ablage.exe pruefen` in einer Eingabeaufforderung sehen Sie den aktuellen Zustand der Drucker.

@@ -417,6 +417,19 @@ fn devmode_with_paper(printer: &str, paper: &str) -> Option<Vec<u64>> {
     if ok(&by_number) {
         return by_number;
     }
+    // Manche Treiber (z. B. DYMO 5XL) melden einen anderen Formatnamen zurück, drucken aber nach
+    // der übergebenen Breite und Länge – das reicht: Größe übernommen = Format übernommen
+    let size_kept = |buf: &Option<Vec<u64>>| {
+        let (Some(b), Some((w, h))) = (buf.as_deref(), size) else { return false };
+        let d = unsafe { &*(b.as_ptr() as *const DEVMODEW) };
+        let (dw, dh) = unsafe { (d.Anonymous1.Anonymous1.dmPaperWidth, d.Anonymous1.Anonymous1.dmPaperLength) };
+        d.dmFields & (DM_PAPERWIDTH | DM_PAPERLENGTH) == (DM_PAPERWIDTH | DM_PAPERLENGTH)
+            && (dw as i32 - w).abs() <= 2
+            && (dh as i32 - h).abs() <= 2
+    };
+    if size_kept(&by_number) {
+        return by_number;
+    }
     let by_name = (form.len() < CCHFORMNAME as usize)
         .then(|| {
             driver_devmode(printer, |d| {
@@ -436,7 +449,7 @@ fn devmode_with_paper(printer: &str, paper: &str) -> Option<Vec<u64>> {
     log_warn!(
         "{printer}: Treiber übernimmt das Format „{paper}“ ({paper_id}) nicht – per Nummer: {}, per Name: {}. \
          Bitte in den Druckeinstellungen von Windows dieses Format als Standard setzen und in \
-         PDF-Ablage „Standardformat des Druckers“ wählen.",
+         PDF-Ablage „Automatisch (eingelegte Rolle)“ wählen.",
         report(&by_number),
         report(&by_name)
     );

@@ -275,7 +275,7 @@ impl Settings {
         }
         let id = IDC_LABEL_PAPER;
         send(h, id, CB_RESETCONTENT, 0, 0);
-        let first = wide(t("Standardformat des Druckers (eingelegte Rolle)", "Printer's default size (loaded roll)"));
+        let first = wide(t("Automatisch (eingelegte Rolle)", "Automatic (loaded roll)"));
         send(h, id, CB_ADDSTRING, 0, first.as_ptr() as LPARAM);
         for p in &papers {
             let w = wide(p);

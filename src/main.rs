@@ -18,6 +18,7 @@ mod logging;
 #[macro_use]
 mod i18n;
 mod config;
+mod dymo;
 mod install;
 mod label;
 mod logic;
