@@ -57,7 +57,7 @@ Sie können **bis zu fünf PDF-Drucker** einrichten, jeder mit eigenem Namen, ei
   - **Dateiname** – Vorlage mit Platzhaltern, siehe unten
   - **PDF nach dem Speichern öffnen**
   - **PDF zusätzlich ausdrucken:** bis zu 4 Ausdrucke, je Zeile **Drucker** (Windows-Standarddrucker oder ein bestimmter), **Papierfach** („automatisch“ oder ein Fach des Druckers) und **Anzahl** (1–9). Zeilen mit „– kein Ausdruck –“ entfallen. Beispiel Rechnung: Zeile 1 Briefpapier aus Fach 1, Zeile 2 Durchschlag aus Fach 2, Zeile 3 Ablage aus Fach 3.
-  - **Versandetikett** – nach dem Speichern öffnet sich ein Fenster, in dem Sie auf der PDF den Etikettbereich wählen; nur dieser wird auf den gewählten **Etikettendrucker** im gewählten **Format** gedruckt (siehe [Versandetiketten](#versandetiketten-z-b-dhl))
+  - **Versandetikett** – nach dem Speichern öffnet sich ein Fenster, in dem Sie auf der PDF den Etikettbereich wählen; nur dieser wird auf den gewählten **Etikettendrucker** im gewählten **Format** gedruckt – bei „Automatisch (eingelegte Rolle)“ im Format der Rolle, die gerade drin ist (siehe [Versandetiketten](#versandetiketten-z-b-dhl) und [Etikettenformat und Rollenwechsel](#etikettenformat-und-rollenwechsel))
 - **Hinzufügen** fragt, ob der neue Drucker Versandetiketten drucken soll. Bei „Ja“ sind Name („DHL-Etikett“), Dateiname, Etikettendrucker und Format schon vorausgefüllt – ein DYMO wird automatisch erkannt, als Format ist „Automatisch (eingelegte Rolle)“ gewählt (siehe unten).
 - **Speichern** übernimmt alles sofort. Wurden Drucker hinzugefügt, umbenannt oder entfernt, richtet die App sie danach in Windows ein (eine Administrator-Abfrage).
 
@@ -119,13 +119,28 @@ Versandportale wie DHL liefern das Etikett meist als A4-PDF mit Hinweisen und Ei
 - **Drehung:** „Automatisch“ dreht ein querliegendes Etikett auf hochkant liegende Etiketten (und umgekehrt); 0°, 90°, 180° und 270° lassen sich fest einstellen. Paketscheine und Internetmarken haben je eine eigene Drehung – eine feste Drehung für DHL-Etiketten gilt also nicht für Marken.
 - **Schwarz/Weiß schärfen** macht Barcodes auf Thermodruckern klarer.
 - Gedruckt wird in der Auflösung des Etikettendruckers, nicht verkleinert aus der Bildschirmansicht.
-- Ausgelegt für DYMO LabelWriter 5XL mit Etiketten 2166659 (102 × 210 mm, im Treiber „2166659 DHL Labels“). Andere Etikettendrucker gehen genauso, sofern ihr Treiber das Format anbietet.
+- Ausgelegt für DYMO LabelWriter 5XL mit Etiketten 2166659 (102 × 210 mm, im Treiber „2166659 DHL Labels“) und 99012 (36 × 89 mm) für Internetmarken. Andere Etikettendrucker gehen genauso, sofern ihr Treiber das Format anbietet.
 - Die PDF wird beim Öffnen des Fensters einmal eingelesen. Holt z. B. Paperless sie gleich aus seinem Eingangsordner ab, lässt sich das Etikett trotzdem drucken.
 - Lässt sich die PDF nicht darstellen (z. B. beschädigt), erscheint eine Fehlermeldung.
 - Der Etikettendrucker wird nur für den Druck selbst kurz geöffnet – nie mehrfach gleichzeitig (das brachte den DYMO-Treiber in eine Störung).
-- Das gewählte Format bekommt der Treiber als Nummer und als Name, damit er nicht beim Standardformat bleibt. Im Protokoll steht bei jedem Etikettdruck, welches Format verwendet wurde und wie groß die bedruckbare Fläche ist.
-- **Format „Automatisch (eingelegte Rolle)“:** Ein DYMO LabelWriter 550, 550 Turbo oder 5XL erkennt seine Rolle selbst. PDF-Ablage fragt sie vor jedem Etikettdruck über DYMO Connect ab und nimmt das passende Format des Treibers – beim Rollenwechsel (z. B. DHL-Rolle ↔ 99012 für Internetmarken) muss nichts umgestellt werden. Dafür muss DYMO Connect installiert sein; dessen Webdienst (`DYMO.WebApi.Win.Host.exe`) startet PDF-Ablage bei Bedarf selbst. Im Protokoll steht, welche Rolle erkannt und welches Format genommen wurde. Bei anderen Etikettendruckern (z. B. LabelWriter 450, der seine Rolle nicht kennt) oder ohne DYMO Connect gilt das Standardformat, das in Windows unter *Druckeinstellungen* eingestellt ist.
+- Das Format bekommt der Treiber über Nummer und Größe bzw. den Namen – je nachdem, was der Treiber übernimmt. Manche Treiber (z. B. DYMO 5XL) melden dabei einen anderen Formatnamen zurück, drucken aber in der richtigen Größe; das ist in Ordnung. Im Protokoll steht bei jedem Etikettdruck, welches Format verwendet wurde und wie groß die bedruckbare Fläche ist.
 - Gemerkte Bereiche: `C:\ProgramData\PDFDrucker\etikett.json`.
+
+### Etikettenformat und Rollenwechsel
+
+Das Format stellen Sie in den Einstellungen beim Drucker unter „Versandetikett“ ein. Es gilt für Paketscheine und Internetmarken gleichermaßen, denn im Drucker steckt immer nur eine Rolle.
+
+- **„Automatisch (eingelegte Rolle)“** – empfohlen und Standard für neue Etikettendrucker. Ein **DYMO LabelWriter 550, 550 Turbo oder 5XL** erkennt seine Rolle selbst (Chip im Rollenkern). PDF-Ablage fragt sie vor jedem Etikettdruck über **DYMO Connect** ab und nimmt das passende Format des Treibers. Beim Rollenwechsel – z. B. DHL-Rolle 2166659 für Paketscheine ↔ 99012 für Internetmarken – müssen Sie **nichts umstellen**, weder in PDF-Ablage noch in Windows.
+  - Voraussetzung: DYMO Connect ist installiert. Dessen Webdienst (`DYMO.WebApi.Win.Host.exe`, https://127.0.0.1:41951) startet PDF-Ablage bei Bedarf selbst; die Abfrage bleibt auf Ihrem Rechner.
+  - Im Protokoll steht bei jedem Etikettdruck die erkannte Rolle, die Zahl der verbleibenden Etiketten und das gewählte Format, z. B. *„Eingelegte Rolle in DYMO Label Writer 5XL …: LargeAddressS0722400 (S0722400, noch 255 Etiketten) -> Format „99012 Large Address““*.
+  - Die Rolle wird über ihre Artikelnummer oder ihre Bezeichnung einem Treiberformat zugeordnet. Klappt das nicht eindeutig, nimmt PDF-Ablage das Standardformat aus Windows und vermerkt das im Protokoll.
+  - **Drucker ohne Rollenerkennung** (z. B. **LabelWriter 450 / 450 Turbo**, andere Marken) oder **ohne DYMO Connect**: Es gilt das Standardformat, das in Windows unter *Einstellungen → Drucker & Scanner → [Drucker] → Druckeinstellungen* eingestellt ist. Nach einem Rollenwechsel dort das Format umstellen.
+- **Ein festes Format** (z. B. „99012 Large Address“) – PDF-Ablage druckt immer in diesem Format, egal was in Windows eingestellt ist. Passt die eingelegte Rolle nicht dazu, blinkt ein 550/5XL und meldet eine Störung.
+
+**Nach dem Update auf 2.9.0:** Bei bestehenden Etikettendruckern stand das Format bisher auf „Standardformat des Druckers“; das heißt jetzt „Automatisch (eingelegte Rolle)“ und gilt ohne Ihr Zutun. Haben Sie ein festes Format gewählt, stellen Sie es einmal auf „Automatisch (eingelegte Rolle)“ um.
+
+Typische Formate: **2166659 DHL Labels** (102 × 210 mm, Paketscheine), **99012 Large Address** (36 × 89 mm, gut für Internetmarken), 30252 Address (28 × 89 mm), 11354 (57 × 32 mm).
+
 
 ### Internetmarken
 
@@ -215,6 +230,15 @@ Setup und Programm sind nicht signiert. Bei SmartScreen „Weitere Informationen
 
 **Der Etikettendrucker blinkt bzw. Windows meldet eine Störung.**
 Meist passt das gewählte Format nicht zur eingelegten Rolle – ein DYMO LabelWriter 550/5XL erkennt seine Rolle und lehnt andere Formate ab. Beim 550/5XL das Format auf „Automatisch (eingelegte Rolle)“ stellen, sonst das Format der eingelegten Rolle wählen. Im Protokoll steht bei jedem Etikettdruck, mit welchem Format und welcher Größe gedruckt wurde. Steht im Protokoll „Treiber übernimmt das Format … nicht“, setzt der Treiber das gewählte Format nicht um: Dann in Windows unter *Drucker → Druckeinstellungen* des Etikettendruckers das Format der eingelegten Rolle als Standard einstellen und in PDF-Ablage „Automatisch (eingelegte Rolle)“ wählen. Druckt der Etikettendrucker auch aus der Software des Herstellers (z. B. DYMO Connect) nicht, liegt es am Drucker selbst: Warteschlange leeren, Rolle neu einlegen, Drucker aus- und einschalten.
+
+**Es kommen mehrere leere Etiketten heraus.**
+Das Format ist länger als das Etikett – z. B. steht in Windows noch das 210 mm lange DHL-Format, aber es steckt eine 89-mm-Rolle drin. Beim 550/5XL das Format auf „Automatisch (eingelegte Rolle)“ stellen; bei anderen Etikettendruckern in den Windows-Druckeinstellungen das Format der eingelegten Rolle einstellen.
+
+**Die Rolle wird nicht erkannt (Protokoll: „Rolle … nicht abfragbar“ oder kein Eintrag „Eingelegte Rolle“).**
+Prüfen Sie, ob DYMO Connect installiert ist und den Drucker samt Rolle anzeigt. Läuft der Webdienst nicht von selbst an, starten Sie einmal `C:\Program Files (x86)\DYMO\DYMO Connect\DYMO.WebApi.Win.Host.exe`. Bis dahin gilt das Standardformat aus Windows. Der LabelWriter 450 kann seine Rolle grundsätzlich nicht erkennen.
+
+**Der Etikettendrucker zieht nur ein kleines Stück ein und surrt dann lange (LabelWriter 450).**
+Das ist ein mechanisches Problem und hat nichts mit PDF-Ablage zu tun: Rolle neu einlegen (Etiketten laufen von der Unterseite der Rolle ab, Spule ganz links, Etikett an der linken Kante des Schlitzes), klemmende oder an der Walze klebende Etiketten mit dem Freigabehebel entfernen. Hilft das nicht, ist vermutlich Einzug oder Sensor defekt.
 
 **Wo finde ich Details?**
 Im Protokoll: Tray-Menü → „Protokoll öffnen“ bzw. `C:\ProgramData\PDFDrucker\pdf_drucker.log`. Dort stehen jede gespeicherte PDF, jede Druckerprüfung mit gefundenen Problemen und das Ergebnis jeder Reparatur. Wird das Protokoll größer als 2 MB, wird es beim nächsten Start nach `pdf_drucker.old.log` verschoben. Mit `PDF-Ablage.exe pruefen` in einer Eingabeaufforderung sehen Sie den aktuellen Zustand der Drucker.

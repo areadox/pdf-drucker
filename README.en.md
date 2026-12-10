@@ -57,7 +57,7 @@ Open them via **“Settings …”** in the tray menu, by double-clicking the ic
   - **File name** – template with placeholders, see below
   - **Open the PDF after saving**
   - **Also print the PDF:** up to 4 printouts, each row with **printer** (Windows default printer or a specific one), **paper tray** (“automatic” or a tray of the printer) and **number of copies** (1–9). Rows set to “– no printout –” are skipped. Example invoice: row 1 letterhead from tray 1, row 2 copy from tray 2, row 3 file copy from tray 3.
-  - **Shipping label** – after saving, a window opens in which you select the label area on the PDF; only that area is printed on the chosen **label printer** in the chosen **size** (see [Shipping labels](#shipping-labels-eg-dhl))
+  - **Shipping label** – after saving, a window opens in which you select the label area on the PDF; only that area is printed on the chosen **label printer** in the chosen **size** – with “Automatic (loaded roll)” in the size of the roll currently loaded (see [Shipping labels](#shipping-labels-eg-dhl) and [Label size and changing rolls](#label-size-and-changing-rolls))
 - **Add** asks whether the new printer should print shipping labels. With “Yes”, name (“DHL label”), file name, label printer and size are already filled in – a DYMO is detected automatically, and the size is set to “Automatic (loaded roll)” (see below).
 - **Save** applies everything immediately. If printers were added, renamed or removed, the app then sets them up in Windows (one administrator prompt).
 
@@ -119,13 +119,28 @@ Shipping portals such as DHL usually deliver the label as an A4 PDF with notes a
 - **Rotation:** “Automatic” turns a landscape label onto portrait labels (and vice versa); 0°, 90°, 180° and 270° can be set fixed. Shipping labels and Internetmarken each have their own rotation – a fixed rotation for DHL labels does not apply to stamps.
 - **Sharpen black/white** makes barcodes clearer on thermal printers.
 - Printing uses the resolution of the label printer, not a scaled-down screen view.
-- Designed for the DYMO LabelWriter 5XL with 2166659 labels (102 × 210 mm, “2166659 DHL Labels” in the driver). Other label printers work the same way if their driver offers the size.
+- Designed for the DYMO LabelWriter 5XL with 2166659 labels (102 × 210 mm, “2166659 DHL Labels” in the driver) and 99012 (36 × 89 mm) for Internetmarken. Other label printers work the same way if their driver offers the size.
 - The PDF is read once when the window opens. If, for example, Paperless picks it up from its consume folder right away, the label can still be printed.
 - If the PDF cannot be rendered (e.g. damaged), an error message appears.
 - The label printer is only opened briefly for printing itself – never several times at once (that put the DYMO driver into an error state).
-- The chosen size is passed to the driver by number and size, or else by name, whichever the driver confirms. For every label print, the log shows which size was used and how large the printable area is.
-- **Size “Automatic (loaded roll)”:** a DYMO LabelWriter 550, 550 Turbo or 5XL recognises its roll. Before every label print, PDF-Ablage asks DYMO Connect for it and uses the matching size of the driver – nothing needs to be changed when you swap rolls (e.g. DHL roll ↔ 99012 for stamps). DYMO Connect must be installed; PDF-Ablage starts its web service (`DYMO.WebApi.Win.Host.exe`) itself if needed. The log shows which roll was detected and which size was used. For other label printers (e.g. LabelWriter 450, which cannot detect its roll) or without DYMO Connect, the default size set in Windows under *Printing preferences* applies.
+- The size is passed to the driver by number and size, or by name – whichever the driver accepts. Some drivers (e.g. DYMO 5XL) report a different size name back but print in the correct size; that is fine. For every label print, the log shows which size was used and how large the printable area is.
 - Remembered areas: `C:\ProgramData\PDFDrucker\etikett.json`.
+
+### Label size and changing rolls
+
+You set the size in the settings of the printer under “Shipping label”. It applies to shipping labels and Internetmarken alike, because there is only ever one roll in the printer.
+
+- **“Automatic (loaded roll)”** – recommended and the default for new label printers. A **DYMO LabelWriter 550, 550 Turbo or 5XL** recognises its roll itself (chip in the roll core). Before every label print, PDF-Ablage asks **DYMO Connect** for it and uses the matching size of the driver. When you change rolls – e.g. DHL roll 2166659 for shipping labels ↔ 99012 for Internetmarken – you **do not need to change anything**, neither in PDF-Ablage nor in Windows.
+  - Requirement: DYMO Connect is installed. PDF-Ablage starts its web service (`DYMO.WebApi.Win.Host.exe`, https://127.0.0.1:41951) itself if needed; the query stays on your computer.
+  - For every label print, the log shows the detected roll, the number of labels left and the chosen size, e.g. *“Eingelegte Rolle in DYMO Label Writer 5XL …: LargeAddressS0722400 (S0722400, noch 255 Etiketten) -> Format „99012 Large Address“”*.
+  - The roll is matched to a driver size by its article number or its name. If that is not unambiguous, PDF-Ablage uses the default size from Windows and notes this in the log.
+  - **Printers without roll detection** (e.g. **LabelWriter 450 / 450 Turbo**, other brands) or **without DYMO Connect**: the default size set in Windows under *Settings → Printers & scanners → [printer] → Printing preferences* applies. After changing rolls, change the size there.
+- **A fixed size** (e.g. “99012 Large Address”) – PDF-Ablage always prints in this size, whatever is set in Windows. If the loaded roll does not match, a 550/5XL blinks and reports an error.
+
+**After updating to 2.9.0:** for existing label printers the size used to be “Printer's default size”; this is now called “Automatic (loaded roll)” and applies without you doing anything. If you chose a fixed size, switch it once to “Automatic (loaded roll)”.
+
+Typical sizes: **2166659 DHL Labels** (102 × 210 mm, shipping labels), **99012 Large Address** (36 × 89 mm, good for Internetmarken), 30252 Address (28 × 89 mm), 11354 (57 × 32 mm).
+
 
 ### Internetmarken (Deutsche Post stamps)
 
@@ -215,6 +230,15 @@ Setup and program are not signed. With SmartScreen, click “More info” → �
 
 **The label printer blinks or Windows reports an error.**
 Usually the chosen size does not match the loaded roll – a DYMO LabelWriter 550/5XL recognises its roll and rejects other sizes. On a 550/5XL set the size to “Automatic (loaded roll)”, otherwise choose the size of the loaded roll. For every label print, the log shows which size was used. If the log says “Treiber übernimmt das Format … nicht” (driver does not accept the size), the driver does not apply the chosen size: then set the size of the loaded roll as the default in Windows under *Printers → Printing preferences* of the label printer and choose “Automatic (loaded roll)” in PDF-Ablage. If the label printer does not print from the manufacturer's software either (e.g. DYMO Connect), the problem is the printer itself: clear the queue, reload the roll, turn the printer off and on.
+
+**Several blank labels come out.**
+The size is longer than the label – e.g. Windows still has the 210 mm DHL size set, but an 89 mm roll is loaded. On a 550/5XL set the size to “Automatic (loaded roll)”; on other label printers set the size of the loaded roll in the Windows printing preferences.
+
+**The roll is not detected (log: “Rolle … nicht abfragbar” or no “Eingelegte Rolle” entry).**
+Check that DYMO Connect is installed and shows the printer and roll. If the web service does not start by itself, run `C:\Program Files (x86)\DYMO\DYMO Connect\DYMO.WebApi.Win.Host.exe` once. Until then, the default size from Windows applies. The LabelWriter 450 cannot detect its roll at all.
+
+**The label printer feeds only a small bit and then whirs for a long time (LabelWriter 450).**
+This is a mechanical problem and has nothing to do with PDF-Ablage: reload the roll (labels come off the bottom of the roll, spool all the way left, label against the left edge of the slot), remove jammed labels or labels stuck to the roller using the release lever. If that does not help, the feed or sensor is probably faulty.
 
 **Where can I find details?**
 In the log: tray menu → “Open log”, or `C:\ProgramData\PDFDrucker\pdf_drucker.log`. It lists every saved PDF, every printer check with the problems found and the result of every repair. The log is always in German. If it grows beyond 2 MB, it is moved to `pdf_drucker.old.log` at the next start. Run `PDF-Ablage.exe check` in a command prompt to see the current state of the printers.
