@@ -399,18 +399,16 @@ fn devmode_with_paper(printer: &str, paper: &str) -> Option<Vec<u64>> {
         d.dmFields &= !(DM_PAPERLENGTH | DM_PAPERWIDTH | DM_FORMNAME | DM_PAPERSIZE);
         d.dmFormName = [0; CCHFORMNAME as usize];
         d.dmFields |= DM_ORIENTATION;
-        unsafe { d.Anonymous1.Anonymous1.dmOrientation = DMORIENT_PORTRAIT as i16 };
+        d.Anonymous1.Anonymous1.dmOrientation = DMORIENT_PORTRAIT as i16;
     };
     let by_number = driver_devmode(printer, |d| {
         base(d);
         d.dmFields |= DM_PAPERSIZE;
-        unsafe { d.Anonymous1.Anonymous1.dmPaperSize = paper_id as i16 };
+        d.Anonymous1.Anonymous1.dmPaperSize = paper_id as i16;
         if let Some((w, h)) = size {
             d.dmFields |= DM_PAPERWIDTH | DM_PAPERLENGTH;
-            unsafe {
-                d.Anonymous1.Anonymous1.dmPaperWidth = w as i16;
-                d.Anonymous1.Anonymous1.dmPaperLength = h as i16;
-            }
+            d.Anonymous1.Anonymous1.dmPaperWidth = w as i16;
+            d.Anonymous1.Anonymous1.dmPaperLength = h as i16;
         }
     });
     let ok = |buf: &Option<Vec<u64>>| buf.as_deref().map(devmode_paper).is_some_and(|(id, f)| id == paper_id && f == paper);
@@ -461,7 +459,7 @@ fn devmode_with_tray(printer: &str, tray: &str) -> Option<Vec<u64>> {
     let bin = spooler::bins(printer).into_iter().find(|(_, n)| n == tray)?.0;
     driver_devmode(printer, |d| {
         d.dmFields |= DM_DEFAULTSOURCE;
-        unsafe { d.Anonymous1.Anonymous1.dmDefaultSource = bin as i16 };
+        d.Anonymous1.Anonymous1.dmDefaultSource = bin as i16;
     })
 }
 
