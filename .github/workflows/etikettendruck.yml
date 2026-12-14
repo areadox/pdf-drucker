@@ -1,0 +1,139 @@
+name: Etikettendruck bauen
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "etikettendruck/**"
+      - ".github/workflows/etikettendruck.yml"
+    tags: ["etikettendruck-v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Neue Version von Etikettendruck veröffentlichen (z. B. 1.0.0) – leer lassen für einen Test-Build"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    working-directory: etikettendruck
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versionsnummer bestimmen
+        id: ver
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/etikettendruck-v* ]]; then
+            VERSION="${GITHUB_REF_NAME#etikettendruck-v}"
+          else
+            VERSION="${{ github.event.inputs.version }}"
+            VERSION="${VERSION#v}"
+          fi
+          if [[ -n "$VERSION" ]]; then
+            if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Version muss die Form 1.2.3 haben (war: $VERSION)"; exit 1
+            fi
+            sed -i "0,/^version = .*/s//version = \"${VERSION}\"/" Cargo.toml
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "setup_version=${VERSION:-0.0.0}" >> "$GITHUB_OUTPUT"
+          grep -m1 '^version' Cargo.toml
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: etikettendruck
+
+      - name: Tests
+        run: cargo test --release
+
+      - name: Bauen
+        run: cargo build --release
+
+      - name: pdfium bereitstellen und Programmordner zusammenstellen
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-win-x64.tgz" -OutFile pdfium.tgz
+          New-Item -ItemType Directory -Force pdfium | Out-Null
+          tar -xzf pdfium.tgz -C pdfium
+          New-Item -ItemType Directory -Force dist\Etikettendruck | Out-Null
+          Copy-Item target\release\Etikettendruck.exe dist\Etikettendruck\
+          Copy-Item pdfium\bin\pdfium.dll dist\Etikettendruck\
+          Copy-Item pdfium\LICENSE dist\Etikettendruck\pdfium-LICENSE.txt -ErrorAction SilentlyContinue
+          Copy-Item ..\LICENSE dist\Etikettendruck\LICENSE.txt
+          Get-ChildItem dist\Etikettendruck | Format-Table Name, Length
+
+      - name: Selbsttest und Fenster-Test
+        shell: pwsh
+        env:
+          ETIKETTENDRUCK_NO_GUI: "1"
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = (Resolve-Path 'dist\Etikettendruck\Etikettendruck.exe').Path
+          $tmp = $env:RUNNER_TEMP
+          function Run-App([string[]]$a) {
+            $p = Start-Process $exe -ArgumentList $a -Wait -PassThru -NoNewWindow `
+                 -RedirectStandardOutput "$tmp\out.txt" -RedirectStandardError "$tmp\err.txt"
+            Get-Content "$tmp\out.txt", "$tmp\err.txt" -ErrorAction SilentlyContinue | ForEach-Object { "  | $_" }
+            if ($p.ExitCode -ne 0) { throw "Etikettendruck $($a -join ' ') -> Exit $($p.ExitCode)" }
+          }
+
+          "== Version und Selbsttest (pdfium) =="
+          Run-App @('version')
+          Run-App @('selftest', '--ergebnis', "$tmp\selftest.txt")
+          Get-Content "$tmp\selftest.txt"
+
+          "== Fenster mit Test-PDF öffnen (darf nicht abstürzen) =="
+          Run-App @('make-test-pdf', "$tmp\Testetikett.pdf")
+          $w = Start-Process $exe -ArgumentList "`"$tmp\Testetikett.pdf`"" -PassThru
+          Start-Sleep 6
+          if ($w.HasExited) {
+            Get-Content "$env:APPDATA\Etikettendruck\etikettendruck.log" -ErrorAction SilentlyContinue | ForEach-Object { "  | $_" }
+            throw "Fenster hat sich beendet (Exit $($w.ExitCode))"
+          }
+          $titel = (Get-Process -Id $w.Id).MainWindowTitle
+          "Fenstertitel: $titel"
+          if ($titel -notlike '*Testetikett.pdf*') { throw "Fenster zeigt die PDF nicht (Titel: $titel)" }
+          Stop-Process $w -Force
+          "== Protokoll =="
+          Get-Content "$env:APPDATA\Etikettendruck\etikettendruck.log" -ErrorAction SilentlyContinue | ForEach-Object { "  | $_" }
+
+      - name: Inno Setup bereitstellen
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe nicht gefunden" }
+          "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Installer bauen
+        shell: pwsh
+        run: '& $env:ISCC "/DMyAppVersion=${{ steps.ver.outputs.setup_version }}" installer\etikettendruck.iss'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Etikettendruck-Setup
+          path: etikettendruck/dist/Etikettendruck-Setup.exe
+
+      # Nicht als „neueste Version“ markieren: PDF-Ablage sucht seine Updates über das neueste
+      # Release dieses Repos.
+      - name: Release veröffentlichen
+        if: steps.ver.outputs.version != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: etikettendruck-v${{ steps.ver.outputs.version }}
+          name: Etikettendruck ${{ steps.ver.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          files: etikettendruck/dist/Etikettendruck-Setup.exe
+          make_latest: "false"
+          generate_release_notes: true
