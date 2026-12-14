@@ -326,6 +326,68 @@ pub fn detect_stamps(img: &Image, px_per_mm: f64, has_post_text: bool) -> Vec<[f
         .collect()
 }
 
+/// Frankierzone der Deutschen Post: rechts oben auf der Aufschriftseite, 74 mm breit, 40 mm hoch.
+pub const FRANKING_ZONE_MM: (f64, f64) = (74.0, 40.0);
+/// Mindestabstand der Marke zum Rand des Umschlags (viele Drucker drucken nicht bis zum Rand)
+pub const ENVELOPE_MIN_MARGIN_MM: f64 = 5.0;
+
+/// Abstand der Marke vom rechten und oberen Rand (mm), damit sie mittig in der Frankierzone
+/// sitzt – mindestens [`ENVELOPE_MIN_MARGIN_MM`].
+pub fn stamp_offset_auto(stamp_w: f64, stamp_h: f64) -> (f64, f64) {
+    let (zw, zh) = FRANKING_ZONE_MM;
+    (((zw - stamp_w) / 2.0).max(ENVELOPE_MIN_MARGIN_MM), ((zh - stamp_h) / 2.0).max(ENVELOPE_MIN_MARGIN_MM))
+}
+
+/// Liegt die Marke ganz in der Frankierzone?
+pub fn stamp_in_zone(stamp_w: f64, stamp_h: f64, right: f64, top: f64) -> bool {
+    let (zw, zh) = FRANKING_ZONE_MM;
+    right >= 0.0 && top >= 0.0 && right + stamp_w <= zw + 0.01 && top + stamp_h <= zh + 0.01
+}
+
+/// Lage der Marke auf der Druckseite (mm, ab der linken oberen Papierecke): (x, y, Breite, Höhe).
+///
+/// Der Umschlag ist `env_w` × `env_h` groß (Querformat, lange Seite waagerecht), die Marke steht
+/// `right` mm vom rechten und `top` mm vom oberen Rand. `rotation` (0/90/180/270, im
+/// Uhrzeigersinn) gibt an, wie der Drucker die Seite gegenüber dem Umschlag dreht – die Marke
+/// muss dann ebenso gedreht gedruckt werden ([`Image::rotate`]).
+pub fn envelope_rect(
+    env_w: f64,
+    env_h: f64,
+    stamp_w: f64,
+    stamp_h: f64,
+    right: f64,
+    top: f64,
+    rotation: u16,
+) -> (f64, f64, f64, f64) {
+    let (ex, ey) = (env_w - right - stamp_w, top);
+    match rotation % 360 {
+        90 => (env_h - (ey + stamp_h), ex, stamp_h, stamp_w),
+        180 => (env_w - ex - stamp_w, env_h - ey - stamp_h, stamp_w, stamp_h),
+        270 => (ey, env_w - (ex + stamp_w), stamp_h, stamp_w),
+        _ => (ex, ey, stamp_w, stamp_h),
+    }
+}
+
+/// Papierformatnummern von Umschlägen (Windows DMPAPER_ENV_*), bevorzugte zuerst:
+/// DL (110 × 220), C6/5 (114 × 229), C6 (114 × 162), C5 (162 × 229), C4 (229 × 324)
+pub const ENVELOPE_PAPER_IDS: [u16; 5] = [27, 32, 31, 28, 30];
+
+/// Erstes Umschlagformat aus der Formatliste eines Druckers (Nummer, Name): bekannte Nummern in
+/// der Reihenfolge von [`ENVELOPE_PAPER_IDS`], sonst ein Name mit „Umschlag“, „Kuvert“ oder
+/// „Envelope“.
+pub fn default_envelope_paper(papers: &[(u16, String)]) -> Option<String> {
+    ENVELOPE_PAPER_IDS
+        .iter()
+        .find_map(|id| papers.iter().find(|(i, _)| i == id))
+        .or_else(|| {
+            papers.iter().find(|(_, n)| {
+                let n = n.to_lowercase();
+                n.contains("umschlag") || n.contains("kuvert") || n.contains("envelope")
+            })
+        })
+        .map(|(_, n)| n.clone())
+}
+
 /// Zweiseitige Test-PDF (Hoch- und Querformat).
 pub fn test_pdf_bytes() -> Vec<u8> {
     let pages = [
@@ -378,6 +440,43 @@ pub fn test_pdf_bytes() -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn marke_in_frankierzone() {
+        // Internetmarke etwa 62 × 30 mm: mittig in 74 × 40
+        let (r, t) = stamp_offset_auto(62.0, 30.0);
+        assert!((r - 6.0).abs() < 1e-9 && (t - 5.0).abs() < 1e-9);
+        assert!(stamp_in_zone(62.0, 30.0, r, t));
+        // kleine Marke: mittig, nicht am Rand
+        assert_eq!(stamp_offset_auto(40.0, 20.0), (17.0, 10.0));
+        // zu große Marke: Mindestabstand, liegt nicht ganz in der Zone
+        assert_eq!(stamp_offset_auto(80.0, 45.0), (5.0, 5.0));
+        assert!(!stamp_in_zone(80.0, 45.0, 5.0, 5.0));
+    }
+
+    #[test]
+    fn umschlag_lage() {
+        // DL 220 × 110, Marke 60 × 30, 10 mm von rechts, 8 mm von oben
+        let r = envelope_rect(220.0, 110.0, 60.0, 30.0, 10.0, 8.0, 0);
+        assert_eq!(r, (150.0, 8.0, 60.0, 30.0));
+        // 180°: links unten
+        assert_eq!(envelope_rect(220.0, 110.0, 60.0, 30.0, 10.0, 8.0, 180), (10.0, 72.0, 60.0, 30.0));
+        // 90° im Uhrzeigersinn: Seite 110 × 220, Marke rechts unten... gedreht 30 × 60
+        let (x, y, w, h) = envelope_rect(220.0, 110.0, 60.0, 30.0, 10.0, 8.0, 90);
+        assert_eq!((x, y, w, h), (72.0, 150.0, 30.0, 60.0));
+        assert!(x + w <= 110.0 && y + h <= 220.0);
+        // 270°
+        let (x, y, w, h) = envelope_rect(220.0, 110.0, 60.0, 30.0, 10.0, 8.0, 270);
+        assert_eq!((x, y, w, h), (8.0, 10.0, 30.0, 60.0));
+    }
+
+    #[test]
+    fn umschlagformat_finden() {
+        let p = |v: &[(u16, &str)]| v.iter().map(|(i, n)| (*i, n.to_string())).collect::<Vec<_>>();
+        assert_eq!(default_envelope_paper(&p(&[(9, "A4"), (31, "Umschlag C6"), (27, "Umschlag DL")])), Some("Umschlag DL".into()));
+        assert_eq!(default_envelope_paper(&p(&[(9, "A4"), (300, "Kuvert lang")])), Some("Kuvert lang".into()));
+        assert_eq!(default_envelope_paper(&p(&[(9, "A4"), (1, "Letter")])), None);
+    }
 
     #[test]
     fn rolle_zuordnen() {

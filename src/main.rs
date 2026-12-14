@@ -19,6 +19,7 @@ mod logging;
 mod i18n;
 mod config;
 mod dymo;
+mod envelope;
 mod install;
 mod label;
 mod logic;

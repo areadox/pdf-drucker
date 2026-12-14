@@ -10,8 +10,9 @@ use std::path::Path;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Graphics::Gdi::{
     CreateDCW, DeleteDC, GetDeviceCaps, SetBrushOrgEx, SetStretchBltMode, StretchDIBits, BITMAPINFO, CCHFORMNAME,
-    DEVMODEW, DIB_RGB_COLORS, DMORIENT_PORTRAIT, DM_FORMNAME, DM_IN_BUFFER, DM_ORIENTATION, DM_OUT_BUFFER,
-    DM_PAPERLENGTH, DM_PAPERSIZE, DM_PAPERWIDTH, HALFTONE, HDC, HORZRES, LOGPIXELSX, LOGPIXELSY, SRCCOPY, VERTRES,
+    DEVMODEW, DIB_RGB_COLORS, DMORIENT_LANDSCAPE, DMORIENT_PORTRAIT, DM_DEFAULTSOURCE, DM_FORMNAME, DM_IN_BUFFER,
+    DM_ORIENTATION, DM_OUT_BUFFER, DM_PAPERLENGTH, DM_PAPERSIZE, DM_PAPERWIDTH, HALFTONE, HDC, HORZRES, LOGPIXELSX,
+    LOGPIXELSY, PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH, SRCCOPY, VERTRES,
 };
 use windows_sys::Win32::Graphics::Printing::DocumentPropertiesW;
 use windows_sys::Win32::Storage::Xps::{AbortDoc, EndDoc, EndPage, StartDocW, StartPage, DOCINFOW};
@@ -228,6 +229,126 @@ impl LabelPrinter {
                 if !ok {
                     AbortDoc(dc.0);
                     bail!("{}", tr!("Etikett {} konnte nicht an '{printer}' übergeben werden.", "Label {} could not be sent to '{printer}'.", i + 1));
+                }
+            }
+            EndDoc(dc.0);
+        }
+        Ok(())
+    }
+}
+
+/// Drucker für Briefumschläge: Umschlagformat im Querformat, optional aus einem bestimmten
+/// Papierfach. Kennt die Lage der Druckseite, damit eine Internetmarke millimetergenau in der
+/// Frankierzone landet.
+pub struct EnvelopePrinter {
+    name: String,
+    devmode: Option<Vec<u64>>,
+    /// Auflösung (Punkte je Zoll)
+    pub dpi_x: i32,
+    pub dpi_y: i32,
+    /// Ganze Seite und deren nicht bedruckbarer Rand links/oben, in Gerätepixeln
+    pub phys_w: i32,
+    pub phys_h: i32,
+    pub off_x: i32,
+    pub off_y: i32,
+    /// Bedruckbare Fläche in Gerätepixeln
+    pub width: i32,
+    pub height: i32,
+}
+
+impl EnvelopePrinter {
+    /// Öffnet `printer` mit dem Format `paper` ("" = Standardformat) im Querformat, Papierfach
+    /// `tray` ("" = automatisch).
+    pub fn open(printer: &str, paper: &str, tray: &str) -> Result<Self> {
+        let paper_id = (!paper.trim().is_empty())
+            .then(|| spooler::papers(printer).into_iter().find(|(_, n)| n == paper).map(|(id, _)| id))
+            .flatten();
+        if !paper.trim().is_empty() && paper_id.is_none() {
+            log_warn!("Umschlagformat „{paper}“ bei {printer} nicht gefunden, nutze das Standardformat.");
+        }
+        let size = paper_id.and_then(|id| spooler::paper_size(printer, id));
+        let bin = (!tray.trim().is_empty())
+            .then(|| spooler::bins(printer).into_iter().find(|(_, n)| n == tray.trim()).map(|(id, _)| id))
+            .flatten();
+        if !tray.trim().is_empty() && bin.is_none() {
+            log_warn!("Papierfach „{tray}“ bei {printer} nicht gefunden, drucke aus dem Standardfach.");
+        }
+        let devmode = driver_devmode(printer, |d| {
+            if let Some(id) = paper_id {
+                d.dmFields &= !(DM_PAPERLENGTH | DM_PAPERWIDTH | DM_FORMNAME);
+                d.dmFormName = [0; CCHFORMNAME as usize];
+                d.dmFields |= DM_PAPERSIZE;
+                d.Anonymous1.Anonymous1.dmPaperSize = id as i16;
+                if let Some((w, h)) = size {
+                    d.dmFields |= DM_PAPERWIDTH | DM_PAPERLENGTH;
+                    d.Anonymous1.Anonymous1.dmPaperWidth = w as i16;
+                    d.Anonymous1.Anonymous1.dmPaperLength = h as i16;
+                }
+            }
+            d.dmFields |= DM_ORIENTATION;
+            d.Anonymous1.Anonymous1.dmOrientation = DMORIENT_LANDSCAPE as i16;
+            if let Some(b) = bin {
+                d.dmFields |= DM_DEFAULTSOURCE;
+                d.Anonymous1.Anonymous1.dmDefaultSource = b as i16;
+            }
+        });
+        let dc = create_dc(printer, devmode.as_deref())?;
+        let caps = |i: u32| unsafe { GetDeviceCaps(dc.0, i as _) };
+        let (width, height) = (caps(HORZRES), caps(VERTRES));
+        if width <= 0 || height <= 0 {
+            bail!("{}", tr!("Drucker '{printer}' meldet kein Papierformat.", "Printer '{printer}' reports no paper size."));
+        }
+        let (dpi_x, dpi_y) = (caps(LOGPIXELSX).max(72), caps(LOGPIXELSY).max(72));
+        let (phys_w, phys_h) = (caps(PHYSICALWIDTH).max(width), caps(PHYSICALHEIGHT).max(height));
+        let (off_x, off_y) = (caps(PHYSICALOFFSETX).max(0), caps(PHYSICALOFFSETY).max(0));
+        drop(dc);
+        let p = Self { name: printer.to_string(), devmode, dpi_x, dpi_y, phys_w, phys_h, off_x, off_y, width, height };
+        let (w, h) = p.page_mm();
+        log_info!(
+            "Umschlagdrucker {printer}: Format „{}“, Fach „{}“, Seite {w:.0} × {h:.0} mm, {dpi_x} dpi",
+            if paper.trim().is_empty() { "Standard" } else { paper },
+            if tray.trim().is_empty() { "automatisch" } else { tray.trim() }
+        );
+        Ok(p)
+    }
+
+    /// Größe der ganzen Seite in mm (so, wie der Drucker sie ausgibt).
+    pub fn page_mm(&self) -> (f64, f64) {
+        (self.phys_w as f64 * 25.4 / self.dpi_x as f64, self.phys_h as f64 * 25.4 / self.dpi_y as f64)
+    }
+
+    /// Rechteck in mm ab der Papierecke → Gerätepixel im bedruckbaren Bereich, notfalls so
+    /// verschoben, dass es ganz auf der bedruckbaren Fläche liegt.
+    pub fn to_device(&self, x: f64, y: f64, w: f64, h: f64) -> (i32, i32, i32, i32) {
+        let px = |mm: f64, dpi: i32| (mm * dpi as f64 / 25.4).round() as i32;
+        let (w, h) = (px(w, self.dpi_x).min(self.width), px(h, self.dpi_y).min(self.height));
+        let x = (px(x, self.dpi_x) - self.off_x).clamp(0, self.width - w);
+        let y = (px(y, self.dpi_y) - self.off_y).clamp(0, self.height - h);
+        (x, y, w, h)
+    }
+
+    /// Druckt jedes Bild auf einen eigenen Umschlag, an die Stelle (Gerätepixel im bedruckbaren
+    /// Bereich, siehe [`EnvelopePrinter::to_device`]).
+    pub fn print(&self, items: &[(Image, (i32, i32, i32, i32))], doc_name: &str) -> Result<()> {
+        let name = wide(doc_name);
+        let info = DOCINFOW {
+            cbSize: std::mem::size_of::<DOCINFOW>() as i32,
+            lpszDocName: name.as_ptr(),
+            lpszOutput: null(),
+            lpszDatatype: null(),
+            fwType: 0,
+        };
+        let printer = &self.name;
+        let dc = create_dc(printer, self.devmode.as_deref())?;
+        unsafe {
+            if StartDocW(dc.0, &info) <= 0 {
+                bail!("{}", tr!("Druckauftrag auf '{printer}' konnte nicht gestartet werden.", "Print job on '{printer}' could not be started."));
+            }
+            for (i, (img, (x, y, w, h))) in items.iter().enumerate() {
+                let ok = StartPage(dc.0) > 0 && draw_image(dc.0, img, *x, *y, *w, *h) && EndPage(dc.0) > 0;
+                if !ok {
+                    AbortDoc(dc.0);
+                    bail!("{}", tr!("Umschlag {} konnte nicht an '{printer}' übergeben werden.", "Envelope {} could not be sent to '{printer}'.", i + 1));
                 }
             }
             EndDoc(dc.0);

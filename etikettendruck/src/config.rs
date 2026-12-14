@@ -3,6 +3,7 @@
 //! Alles liegt je Benutzer unter `%APPDATA%\Etikettendruck`:
 //! - `einstellungen.json` – zuletzt gewählter Etikettendrucker, Format, Ordner und Sprache
 //! - `bereiche.json` – gemerkter Etikettbereich, Drehung und Schärfen je Etikettendrucker
+//! - `umschlag.json` – Drucker, Format, Papierfach, Lage und Abstände für Briefumschläge
 //! - `etikettendruck.log` – Protokoll
 
 use serde::{Deserialize, Serialize};
@@ -25,6 +26,11 @@ pub fn settings_file() -> PathBuf {
 /// Gemerkte Etikettbereiche je Etikettendrucker
 pub fn areas_file() -> PathBuf {
     app_dir().join("bereiche.json")
+}
+
+/// Einstellungen für den Druck von Internetmarken auf Briefumschläge
+pub fn envelope_file() -> PathBuf {
+    app_dir().join("umschlag.json")
 }
 
 pub fn log_file() -> PathBuf {

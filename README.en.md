@@ -153,6 +153,17 @@ If you print a sheet of Deutsche Post Internetmarken (A4, up to 21 stamps) to a 
 - “Select an area myself instead” switches to the normal area selection.
 - Detection works on the page image: groups of code and text in stamp size (about 20–80 × 10–50 mm). If there is something large such as a parcel label on the page, nothing is detected; narrow strips under 10 mm such as headers, footers or cut lines do not interfere as long as they do not touch the stamps directly. A single stamp is detected if it contains a matrix code (roughly square field of 6–22 mm with a code pattern) or if the text of the PDF looks like an Internetmarke (“IM” with a date such as “IM 24.09.26”, at least two hexadecimal stamp codes such as “A0 0644 5279”). This also works if the printing program turns the text into an image.
 
+#### Printing stamps on envelopes
+
+Instead of labels, the detected stamps can also be printed directly on **envelopes**: **“Print … on envelope(s) …”** opens a small window with
+
+- **Printer** (preselected: Windows default printer), **envelope size** (preselected: an envelope size of the driver, preferably DL, otherwise C6/5, C6, C5, C4) and **paper tray** (e.g. manual feed or envelope tray),
+- **Rotation when printing**: “Automatic” prints in landscape; if the stamp ends up in the wrong place on the envelope (e.g. bottom left), choose 180° or 90°/270° here – depending on how your printer feeds envelopes,
+- **Distance from right/top (mm)**: empty = the stamp is centred in the **Deutsche Post franking zone (74 × 40 mm top right)**; your own values compensate for a printer offset,
+- a true-to-scale **preview** of the envelope with franking zone and stamp, and a note whether the stamp lies entirely within the franking zone.
+
+Each selected stamp is printed in **original size** on its own envelope. The settings are remembered in `C:\ProgramData\PDFDrucker\umschlag.json` (shared by all PDF-Ablage printers). Like the label window, it only appears for printers with “Shipping label” turned on.
+
 ## File name template
 
 Default: `{datum}_{uhrzeit}_{titel}.pdf` → `2026-11-15_09-41-07_Invoice 4711.pdf`
@@ -297,6 +308,7 @@ PDF-Ablage.exe version
 | `src/spooler.rs` | printer list, print jobs, document name, ports, drivers, paper sizes and trays |
 | `src/pdf.rs` | rendering PDFs (pdfium) and printing (GDI), label printer with fixed paper size |
 | `src/label.rs` | “Print shipping label” window: select area, Internetmarken, preview, label printing |
+| `src/envelope.rs` | “Print stamps on envelopes” window: printer, size, tray, position, preview with franking zone |
 | `src/install.rs` | creating/renaming/repairing/removing printers in Windows, check, autostart |
 | `src/update.rs` | updates via GitHub Releases |
 | `src/logic.rs` | file name template and cleanup, printer check, versions, test PDF, crop/rotation for labels, Internetmarken detection (with tests) |

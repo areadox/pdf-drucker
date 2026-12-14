@@ -52,6 +52,10 @@ pub fn config_file() -> PathBuf {
 pub fn label_file() -> PathBuf {
     app_dir().join("etikett.json")
 }
+/// Einstellungen für den Druck von Internetmarken auf Briefumschläge
+pub fn envelope_file() -> PathBuf {
+    app_dir().join("umschlag.json")
+}
 pub fn log_file() -> PathBuf {
     app_dir().join("pdf_drucker.log")
 }

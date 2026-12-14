@@ -153,6 +153,17 @@ Druckt man einen Bogen Internetmarken der Deutschen Post (A4, bis zu 21 Marken) 
 - „Stattdessen Bereich selbst wählen“ schaltet auf die normale Bereichsauswahl um.
 - Erkannt wird über das Seitenbild: Gruppen von Code und Text in Briefmarkengröße (etwa 20–80 × 10–50 mm). Steht etwas Großes wie ein Paketschein auf der Seite, wird nichts erkannt; schmale Streifen unter 10 mm wie Kopf- und Fußzeilen oder Schnittlinien stören nicht, solange sie nicht direkt an die Marken stoßen. Eine einzelne Marke wird erkannt, wenn sie einen Matrixcode enthält (etwa quadratisches Feld von 6–22 mm mit Code-Muster) oder der Text der PDF nach Internetmarke aussieht („IM“ mit Datum wie „IM 24.09.26“, mindestens zwei hexadezimale Markencodes wie „A0 0644 5279“). So klappt es auch, wenn das druckende Programm den Text in ein Bild umwandelt.
 
+#### Internetmarken auf Briefumschläge drucken
+
+Statt auf Etiketten lassen sich die erkannten Marken auch direkt auf **Briefumschläge** drucken: **„… auf Briefumschlag drucken …“** öffnet ein kleines Fenster mit
+
+- **Drucker** (vorgewählt: Windows-Standarddrucker), **Umschlagformat** (vorgewählt: ein Umschlagformat des Treibers, bevorzugt DL, sonst C6/5, C6, C5, C4) und **Papierfach** (z. B. manueller Einzug oder Umschlagfach),
+- **Drehung beim Druck**: „Automatisch“ druckt im Querformat; landet die Marke auf dem Umschlag an der falschen Stelle (z. B. links unten), hier 180° bzw. 90°/270° wählen – je nachdem, wie Ihr Drucker Umschläge einzieht,
+- **Abstand von rechts/oben (mm)**: leer = die Marke sitzt mittig in der **Frankierzone der Deutschen Post (74 × 40 mm rechts oben)**; mit eigenen Werten lässt sich ein Versatz des Druckers ausgleichen,
+- einer maßstäblichen **Vorschau** des Umschlags mit Frankierzone und Marke und dem Hinweis, ob die Marke ganz in der Frankierzone liegt.
+
+Jede gewählte Marke kommt in **Originalgröße** auf einen eigenen Umschlag. Die Einstellungen werden in `C:\ProgramData\PDFDrucker\umschlag.json` gemerkt (für alle PDF-Ablage-Drucker gemeinsam). Das Fenster erscheint wie das Etikettenfenster nur bei Druckern, für die „Versandetikett“ eingeschaltet ist.
+
 ## Dateinamen-Vorlage
 
 Standard: `{datum}_{uhrzeit}_{titel}.pdf` → `2026-11-15_09-41-07_Rechnung 4711.pdf`
@@ -295,6 +306,7 @@ PDF-Ablage.exe version
 | `src/spooler.rs` | Druckerliste, Druckaufträge, Dokumentname, Anschlüsse und Treiber |
 | `src/pdf.rs` | PDF rendern (pdfium) und drucken (GDI), Etikettendrucker mit festem Papierformat |
 | `src/label.rs` | Fenster „Versandetikett drucken“: Bereich wählen, Internetmarken, Vorschau, Etikettendruck |
+| `src/envelope.rs` | Fenster „Internetmarken auf Briefumschlag drucken“: Drucker, Format, Fach, Lage, Vorschau mit Frankierzone |
 | `src/install.rs` | Drucker in Windows anlegen/umbenennen/reparieren/entfernen, Prüfung, Autostart |
 | `src/update.rs` | Updates über GitHub Releases |
 | `src/logic.rs` | Dateinamen-Vorlage und -Bereinigung, Druckerprüfung, Versionen, Test-PDF, Bildausschnitt/Drehung fürs Etikett, Erkennung von Internetmarken (mit Tests) |

@@ -2,9 +2,9 @@
 
 *[Deutsch](README.md) · English*
 
-**Shipping labels and stamps from a PDF straight to your label printer – no A4 detour.**
+**Shipping labels and stamps from a PDF straight to your label printer or envelope – no A4 detour.**
 
-Etikettendruck ("label printing") opens a PDF (e.g. an A4 DHL label), you drag a frame around the label with the mouse, and only that area comes out of the label printer at full printer resolution (e.g. DYMO LabelWriter with 102 × 210 mm labels). Deutsche Post Internetmarke stamps are detected on the A4 sheet and printed one per label in original size.
+Etikettendruck ("label printing") opens a PDF (e.g. an A4 DHL label), you drag a frame around the label with the mouse, and only that area comes out of the label printer at full printer resolution (e.g. DYMO LabelWriter with 102 × 210 mm labels). Deutsche Post Internetmarke stamps are detected on the A4 sheet and printed one per label or directly on envelopes in original size.
 
 The program grew out of the shipping label window of [PDF-Ablage](../README.en.md) but runs **completely on its own** – PDF-Ablage does not need to be installed. It is free software under the GNU General Public License (see [License](#license)) and speaks German and English, by default in the language of Windows.
 
@@ -62,6 +62,17 @@ When you open a sheet of Deutsche Post stamps (A4, up to 21 stamps), Etikettendr
 - **“Select an area myself instead”** switches to normal area selection.
 - Detection uses the page image (groups of code and text in stamp size) and, if present, the PDF text. If something large like a shipping label is on the page, nothing is detected.
 
+#### Printing stamps on envelopes
+
+Instead of labels, the detected stamps can also be printed directly on **envelopes**: **“Print … on envelope(s) …”** opens a small window with
+
+- **Printer** (preselected: Windows default printer), **envelope size** (preselected: an envelope size of the driver, preferably DL, otherwise C6/5, C6, C5, C4) and **paper tray** (e.g. manual feed or envelope tray),
+- **Rotation when printing**: “Automatic” prints in landscape; if the stamp ends up in the wrong place on the envelope (e.g. bottom left), choose 180° or 90°/270° here – depending on how your printer feeds envelopes,
+- **Distance from right/top (mm)**: empty = the stamp is centred in the **Deutsche Post franking zone (74 × 40 mm top right)**; your own values compensate for a printer offset,
+- a true-to-scale **preview** of the envelope with franking zone and stamp, and a note whether the stamp lies entirely within the franking zone.
+
+Each selected stamp is printed in **original size** on its own envelope. The settings are remembered in `umschlag.json` (see below).
+
 ## Stored data
 
 Everything is stored per user in `%APPDATA%\Etikettendruck`:
@@ -70,6 +81,7 @@ Everything is stored per user in `%APPDATA%\Etikettendruck`:
 |---|---|
 | `einstellungen.json` | last chosen printer (`printer`), size (`paper`, empty = automatic), folder of the last PDF (`folder`), language (`language`: empty = like Windows, `de`, `en`) |
 | `bereiche.json` | remembered label area, rotations and “sharpen” per label printer |
+| `umschlag.json` | envelopes: printer, size, paper tray, rotation, distances (empty = centred in the franking zone) |
 | `etikettendruck.log` | log (including detected roll, size used and printable area for each print) |
 
 Etikettendruck sends no data and does not go online. The only connection is to DYMO Connect on your own computer.

@@ -2,7 +2,7 @@
 //! Etikettendrucker drucken (z. B. DHL-Etikett auf DYMO 2166659, 102 × 210 mm).
 //!
 //! Internetmarken der Deutschen Post werden erkannt: Jede Marke auf der Seite kommt in
-//! Originalgröße auf ein eigenes Etikett.
+//! Originalgröße auf ein eigenes Etikett – oder auf einen Briefumschlag (siehe `envelope`).
 //!
 //! Die PDF wird beim Start einmal in den Speicher gelesen: Danach darf sie verschoben oder
 //! gelöscht werden (z. B. holt Paperless sie aus seinem Eingangsordner ab).
@@ -59,6 +59,7 @@ const IDC_STATUS: i32 = 206;
 const IDC_INFO: i32 = 207;
 const IDC_HINT: i32 = 208;
 const IDC_MODE: i32 = 209;
+const IDC_ENVELOPE: i32 = 213;
 const IDC_LABEL: i32 = 0xFFFF;
 
 const BS_DEFPUSHBUTTON: u32 = 0x0001;
@@ -78,6 +79,8 @@ const ROTATIONS: [&str; 5] = ["Automatisch", "0°", "90°", "180°", "270°"];
 const THRESHOLD: u32 = 170;
 /// Höchste Auflösung beim Etikettendruck (Pixel je Punkt, 600 dpi)
 const MAX_PRINT_SCALE: f64 = 600.0 / 72.0;
+/// Auflösung der Internetmarken für den Umschlagdruck (Punkte je Zoll)
+const ENVELOPE_DPI: f64 = 300.0;
 /// Auflösung für die Markenerkennung (Pixel je mm)
 const DETECT_PX_PER_MM: f64 = 4.0;
 /// Höchstens so viele Seiten nach Internetmarken durchsuchen
@@ -275,6 +278,7 @@ impl Label {
             );
             set_text(h, IDOK, &tr!("{selected} Internetmarke(n) drucken", "Print {selected} stamp(s)"));
             set_text(h, IDC_MODE, t("Stattdessen Bereich selbst wählen", "Select an area myself instead"));
+            set_text(h, IDC_ENVELOPE, &tr!("{selected} auf Briefumschlag drucken …", "Print {selected} on envelope(s) …"));
             set_text(h, IDC_INFO, &self.printer_info);
         } else {
             set_text(
@@ -289,6 +293,7 @@ impl Label {
             set_text(h, IDC_MODE, t("Erkannte Internetmarken drucken", "Print detected stamps"));
             set_text(h, IDC_INFO, &self.printer_info);
         }
+        unsafe { ShowWindow(item(h, IDC_ENVELOPE), if self.stamp_mode { SW_SHOW } else { SW_HIDE }) };
         send(h, IDC_ROTATION, CB_SETCURSEL, rotation_index(self.chosen_rotation()), 0);
         self.update_preview();
     }
@@ -470,6 +475,29 @@ impl Label {
         Ok(())
     }
 
+    /// Die gewählten Internetmarken ungedreht in [`ENVELOPE_DPI`] für den Umschlagdruck.
+    fn envelope_stamps(&self) -> Result<Vec<Image>> {
+        if !self.stamps.iter().any(|s| s.on) {
+            bail!("{}", t("Es ist keine Internetmarke gewählt. Klick auf eine Marke wählt sie an.", "No stamp is selected. Click a stamp to select it."));
+        }
+        let scale = (ENVELOPE_DPI / 72.0) as f32;
+        let wanted: Vec<&Stamp> = self.stamps.iter().filter(|s| s.on).collect();
+        let mut pages: Vec<usize> = wanted.iter().map(|s| s.page).collect();
+        pages.dedup();
+        let mut imgs = Vec::new();
+        for page in pages {
+            let rendered = self.pdf.render_page(&self.data, page, scale)?;
+            for s in wanted.iter().filter(|s| s.page == page) {
+                let mut img = rendered.crop(s.area);
+                if self.mem.sharpen {
+                    img.sharpen(THRESHOLD);
+                }
+                imgs.push(img);
+            }
+        }
+        Ok(imgs)
+    }
+
     /// Alle gewählten Internetmarken in Originalgröße, jede auf ein eigenes Etikett.
     fn print_stamps(&self) -> Result<usize> {
         let printer = self.active_printer();
@@ -538,6 +566,20 @@ fn on_command(hwnd: HWND, id: i32, code: u32) {
                 st.stamp_mode = !st.stamp_mode && !st.stamps.is_empty();
                 st.update_mode();
             });
+        }
+        (IDC_ENVELOPE, BN_CLICKED) => {
+            // Umschlag-Fenster außerhalb von `with`: es hat eine eigene Nachrichtenschleife
+            let prepared = with(|st| st.envelope_stamps().map(|imgs| (imgs, st.doc_name.clone())));
+            match prepared {
+                Some(Ok((imgs, doc_name))) => {
+                    if crate::envelope::run(hwnd, imgs, ENVELOPE_DPI / 25.4, &doc_name) {
+                        with(|st| save_memory(&st.key, &st.mem));
+                        unsafe { DestroyWindow(hwnd) };
+                    }
+                }
+                Some(Err(e)) => ui::message(&format!("{e:#}"), true),
+                None => {}
+            }
         }
         (IDOK, _) => {
             set_text(hwnd, IDC_STATUS, t("Wird gedruckt …", "Printing …"));
@@ -864,10 +906,11 @@ fn open_window(mut st: Label, p: &PrinterConfig) -> Result<()> {
         ctl("STATIC", t("Drehung:", "Rotation:"), 0, (PANEL_X, 518, 64, 20), IDC_LABEL);
         ctl("COMBOBOX", "", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, (PANEL_X + 68, 514, 150, 200), IDC_ROTATION);
         ctl("BUTTON", t("Schwarz/Weiß schärfen (Barcode)", "Sharpen black/white (barcode)"), WS_TABSTOP | BS_AUTOCHECKBOX, (PANEL_X, 548, PANEL_W, 22), IDC_SHARPEN);
-        ctl("BUTTON", "", WS_TABSTOP | BS_DEFPUSHBUTTON, (PANEL_X, 588, PANEL_W, 42), IDOK);
-        ctl("BUTTON", "", WS_TABSTOP, (PANEL_X, 638, PANEL_W, 28), IDC_MODE);
-        ctl("BUTTON", t("Schließen", "Close"), WS_TABSTOP, (PANEL_X, 674, PANEL_W, 28), IDCANCEL);
-        ctl("STATIC", "", 0, (PANEL_X, 712, PANEL_W, 56), IDC_STATUS);
+        ctl("BUTTON", "", WS_TABSTOP | BS_DEFPUSHBUTTON, (PANEL_X, 584, PANEL_W, 40), IDOK);
+        ctl("BUTTON", "", WS_TABSTOP, (PANEL_X, 632, PANEL_W, 28), IDC_ENVELOPE);
+        ctl("BUTTON", "", WS_TABSTOP, (PANEL_X, 666, PANEL_W, 28), IDC_MODE);
+        ctl("BUTTON", t("Schließen", "Close"), WS_TABSTOP, (PANEL_X, 700, PANEL_W, 28), IDCANCEL);
+        ctl("STATIC", "", 0, (PANEL_X, 734, PANEL_W, 40), IDC_STATUS);
         if st.stamps.is_empty() {
             ShowWindow(item(hwnd, IDC_MODE), SW_HIDE);
         }

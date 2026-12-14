@@ -1,10 +1,10 @@
-//! Zugriff auf die Windows-Druckerverwaltung: Druckerliste, Papierformate.
+//! Zugriff auf die Windows-Druckerverwaltung: Druckerliste, Papierformate, Papierfächer.
 
 use crate::util::{from_wide_ptr, wide};
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Graphics::Printing::{
-    ClosePrinter, EnumPrintersW, GetPrinterW, OpenPrinterW, PRINTER_INFO_2W, PRINTER_INFO_4W,
+    ClosePrinter, EnumPrintersW, GetDefaultPrinterW, GetPrinterW, OpenPrinterW, PRINTER_INFO_2W, PRINTER_INFO_4W,
 };
 
 const PRINTER_ENUM_LOCAL: u32 = 0x0000_0002;
@@ -118,8 +118,29 @@ pub fn paper_size(printer: &str, id: u16) -> Option<(i32, i32)> {
     }
 }
 
-/// Nummern und Namen einer Treiber-Fähigkeit (hier: Papierformate). `name_len`: Länge eines
-/// Namens im Puffer (64 bei Formaten).
+/// Papierfächer des Druckers aus dem Treiber: (Nummer, Name), z. B. (258, "Fach 2").
+pub fn bins(printer: &str) -> Vec<(u16, String)> {
+    use windows_sys::Win32::Storage::Xps::{DC_BINNAMES, DC_BINS};
+    capability_names(printer, DC_BINS, DC_BINNAMES, 24)
+}
+
+/// Standarddrucker von Windows.
+pub fn default_printer() -> Option<String> {
+    let mut size = 0u32;
+    unsafe { GetDefaultPrinterW(null_mut(), &mut size) };
+    if size == 0 {
+        return None;
+    }
+    let mut buf = vec![0u16; size as usize];
+    if unsafe { GetDefaultPrinterW(buf.as_mut_ptr(), &mut size) } == 0 {
+        return None;
+    }
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    Some(String::from_utf16_lossy(&buf[..end]))
+}
+
+/// Nummern und Namen einer Treiber-Fähigkeit (Papierformate, Fächer). `name_len`: Länge eines
+/// Namens im Puffer (64 bei Formaten, 24 bei Fächern).
 fn capability_names(printer: &str, ids_cap: u16, names_cap: u16, name_len: usize) -> Vec<(u16, String)> {
     use windows_sys::Win32::Storage::Xps::DeviceCapabilitiesW;
     if printer.trim().is_empty() {

@@ -2,9 +2,9 @@
 
 *Deutsch · [English](README.en.md)*
 
-**Versandetiketten und Internetmarken aus einer PDF auf den Etikettendrucker – ohne Umweg über A4.**
+**Versandetiketten und Internetmarken aus einer PDF auf den Etikettendrucker oder Briefumschlag – ohne Umweg über A4.**
 
-Etikettendruck öffnet eine PDF (z. B. ein DHL-Etikett im A4-Format), Sie ziehen mit der Maus einen Rahmen um das Etikett, und nur dieser Bereich kommt in voller Druckerauflösung aus dem Etikettendrucker (z. B. DYMO LabelWriter mit Etiketten 102 × 210 mm). Internetmarken der Deutschen Post werden auf dem A4-Bogen erkannt und einzeln in Originalgröße auf Etiketten gedruckt.
+Etikettendruck öffnet eine PDF (z. B. ein DHL-Etikett im A4-Format), Sie ziehen mit der Maus einen Rahmen um das Etikett, und nur dieser Bereich kommt in voller Druckerauflösung aus dem Etikettendrucker (z. B. DYMO LabelWriter mit Etiketten 102 × 210 mm). Internetmarken der Deutschen Post werden auf dem A4-Bogen erkannt und einzeln in Originalgröße auf Etiketten oder direkt auf Briefumschläge gedruckt.
 
 Das Programm ist aus dem Versandetikett-Fenster von [PDF-Ablage](../README.md) hervorgegangen, läuft aber **ganz eigenständig** – PDF-Ablage muss nicht installiert sein. Es ist freie Software unter der GNU General Public License (siehe [Lizenz](#lizenz)) und spricht Deutsch und Englisch, standardmäßig in der Sprache von Windows.
 
@@ -62,6 +62,17 @@ Ist der Drucker nicht erreichbar (aus, nicht angeschlossen), steht das unter der
 - **„Stattdessen Bereich selbst wählen“** wechselt zur normalen Bereichswahl.
 - Erkannt wird über das Seitenbild (Gruppen von Code und Text in Briefmarkengröße) und, falls vorhanden, den Text der PDF. Steht etwas Großes wie ein Paketschein auf der Seite, wird nichts erkannt.
 
+#### Internetmarken auf Briefumschläge drucken
+
+Statt auf Etiketten lassen sich die erkannten Marken auch direkt auf **Briefumschläge** drucken: **„… auf Briefumschlag drucken …“** öffnet ein kleines Fenster mit
+
+- **Drucker** (vorgewählt: Windows-Standarddrucker), **Umschlagformat** (vorgewählt: ein Umschlagformat des Treibers, bevorzugt DL, sonst C6/5, C6, C5, C4) und **Papierfach** (z. B. manueller Einzug oder Umschlagfach),
+- **Drehung beim Druck**: „Automatisch“ druckt im Querformat; landet die Marke auf dem Umschlag an der falschen Stelle (z. B. links unten), hier 180° bzw. 90°/270° wählen – je nachdem, wie Ihr Drucker Umschläge einzieht,
+- **Abstand von rechts/oben (mm)**: leer = die Marke sitzt mittig in der **Frankierzone der Deutschen Post (74 × 40 mm rechts oben)**; mit eigenen Werten lässt sich ein Versatz des Druckers ausgleichen,
+- einer maßstäblichen **Vorschau** des Umschlags mit Frankierzone und Marke und dem Hinweis, ob die Marke ganz in der Frankierzone liegt.
+
+Jede gewählte Marke kommt in **Originalgröße** auf einen eigenen Umschlag. Die Einstellungen werden in `umschlag.json` gemerkt (siehe unten).
+
 ## Gespeicherte Daten
 
 Alles liegt je Benutzer unter `%APPDATA%\Etikettendruck`:
@@ -70,6 +81,7 @@ Alles liegt je Benutzer unter `%APPDATA%\Etikettendruck`:
 |---|---|
 | `einstellungen.json` | zuletzt gewählter Drucker (`printer`), Format (`paper`, leer = automatisch), Ordner der letzten PDF (`folder`), Sprache (`language`: leer = wie Windows, `de`, `en`) |
 | `bereiche.json` | gemerkter Etikettbereich, Drehungen und „Schärfen“ je Etikettendrucker |
+| `umschlag.json` | Briefumschläge: Drucker, Format, Papierfach, Drehung, Abstände (leer = mittig in der Frankierzone) |
 | `etikettendruck.log` | Protokoll (u. a. erkannte Rolle, verwendetes Format und bedruckbare Größe bei jedem Druck) |
 
 Etikettendruck sendet keine Daten und geht nicht ins Internet. Die einzige Verbindung ist die zu DYMO Connect auf Ihrem eigenen Rechner.

@@ -4,7 +4,7 @@
 //! Eine PDF öffnen (Doppelklick über „Öffnen mit“, auf das Programm ziehen oder über den
 //! Öffnen-Dialog), den Etikettbereich mit der Maus wählen und nur diesen auf den
 //! Etikettendrucker (z. B. DYMO LabelWriter) drucken. Internetmarken der Deutschen Post werden
-//! erkannt und einzeln in Originalgröße auf Etiketten gedruckt.
+//! erkannt und einzeln in Originalgröße auf Etiketten oder Briefumschläge gedruckt.
 //!
 //! Hervorgegangen aus dem Versandetikett-Fenster von PDF-Ablage, läuft aber ganz eigenständig.
 //!
@@ -23,6 +23,7 @@ mod logging;
 mod i18n;
 mod config;
 mod dymo;
+mod envelope;
 mod logic;
 mod pdf;
 mod spooler;
