@@ -1,0 +1,4 @@
+# C-Laufzeit (vcruntime140.dll) fest in die .exe einbauen, damit PDF-Ablage
+# auch ohne installiertes "Visual C++ Redistributable" läuft (z. B. Windows Server).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -64,6 +64,18 @@ jobs:
           Copy-Item LICENSE dist\PDF-Ablage\LICENSE.txt
           Get-ChildItem dist\PDF-Ablage | Format-Table Name, Length
 
+      - name: Prüfen, dass keine Visual-C++-Laufzeit nötig ist
+        shell: pwsh
+        run: |
+          $fehler = $false
+          foreach ($f in Get-ChildItem dist\PDF-Ablage -Include *.exe,*.dll -Recurse) {
+            $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($f.FullName))
+            $treffer = [regex]::Matches($text, '(?i)(vcruntime\d+(_\d)?|msvcp\d+|api-ms-win-crt-[a-z]+-l\d-\d-\d)\.dll') | ForEach-Object { $_.Value.ToLower() } | Sort-Object -Unique
+            if ($treffer) { Write-Host "::error::$($f.Name) braucht: $($treffer -join ', ')"; $fehler = $true }
+            else { Write-Host "$($f.Name): keine VC-Laufzeit nötig" }
+          }
+          if ($fehler) { exit 1 }
+
       - name: End-to-End-Test (mehrere Drucker, Dokumentnamen, Ausdruck, Umbenennen, Entfernen)
         shell: pwsh
         env:
