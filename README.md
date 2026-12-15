@@ -40,7 +40,7 @@ Sie können **bis zu fünf PDF-Drucker** einrichten, jeder mit eigenem Namen, ei
 2. Beim ersten Start richtet PDF-Ablage den Drucker in Windows ein. Dafür erscheint einmal eine **Administrator-Abfrage**, die Sie bestätigen.
 3. Fertig: Im Druckdialog jedes Programms steht jetzt „PDF-Ablage“. Die PDFs landen standardmäßig in `Dokumente\PDF-Ablage`.
 
-**Voraussetzungen:** Windows 10/11 oder Windows Server (64 Bit) mit dem Druckertreiber „Microsoft Print to PDF“. Weitere Laufzeitbibliotheken (z. B. „Visual C++ Redistributable“ / `vcruntime140.dll`) sind nicht nötig – ab Version 2.9.1 ist alles in PDF-Ablage enthalten.
+**Voraussetzungen:** Windows 10/11 oder Windows Server (64 Bit) mit dem Druckertreiber „Microsoft Print to PDF“. Weitere Laufzeitbibliotheken (z. B. „Visual C++ Redistributable“ / `vcruntime140.dll`) sind nicht nötig – ab Version 2.10.1 ist alles in PDF-Ablage enthalten.
 
 **„Mit Windows starten“ ist Standard** – die App schaltet es beim ersten Start einmalig ein (auch nach einem Update). Schalten Sie es im Tray-Menü aus, bleibt es aus.
 

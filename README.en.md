@@ -40,7 +40,7 @@ You can set up **up to five PDF printers**, each with its own name, file name te
 2. On first start, PDF-Ablage sets up the printer in Windows. An **administrator prompt** appears once; please confirm it.
 3. Done: “PDF-Ablage” now appears in every program's print dialog. By default, PDFs go to `Documents\PDF-Ablage`.
 
-**Requirements:** Windows 10/11 or Windows Server (64-bit) with the “Microsoft Print to PDF” printer driver. No additional runtime libraries (e.g. “Visual C++ Redistributable” / `vcruntime140.dll`) are needed – from version 2.9.1 everything is included in PDF-Ablage.
+**Requirements:** Windows 10/11 or Windows Server (64-bit) with the “Microsoft Print to PDF” printer driver. No additional runtime libraries (e.g. “Visual C++ Redistributable” / `vcruntime140.dll`) are needed – from version 2.10.1 everything is included in PDF-Ablage.
 
 **“Start with Windows” is the default** – the app turns it on once at first start (also after an update). If you turn it off in the tray menu, it stays off.
 
