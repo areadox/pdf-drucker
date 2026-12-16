@@ -117,11 +117,13 @@ impl Form {
 
     pub fn ctl(&self, class: &str, text: &str, style: u32, r: (i32, i32, i32, i32), id: i32) -> HWND {
         let d = self.dpi;
+        // „&“ ist in Knöpfen und Beschriftungen ein Tastenkürzel-Zeichen
+        let text = if class == "EDIT" { text.to_string() } else { text.replace('&', "&&") };
         unsafe {
             let c = CreateWindowExW(
                 0,
                 wide(class).as_ptr(),
-                wide(text).as_ptr(),
+                wide(&text).as_ptr(),
                 WS_CHILD | WS_VISIBLE | style,
                 sc(d, r.0),
                 sc(d, r.1),
@@ -186,6 +188,11 @@ pub fn send(hwnd: HWND, id: i32, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
 
 pub fn set_text(hwnd: HWND, id: i32, s: &str) {
     unsafe { SetWindowTextW(item(hwnd, id), wide(s).as_ptr()) };
+}
+
+/// Text einer Beschriftung oder eines Knopfs („&“ wird angezeigt, nicht als Tastenkürzel).
+pub fn set_label(hwnd: HWND, id: i32, s: &str) {
+    set_text(hwnd, id, &s.replace('&', "&&"));
 }
 
 pub fn get_text(hwnd: HWND, id: i32) -> String {
