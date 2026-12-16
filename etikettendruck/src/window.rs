@@ -946,7 +946,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 /// Papierformat für den Druck: das eingestellte, oder bei „Automatisch“ (leer) das Format der
 /// eingelegten Rolle, sofern der Drucker sie erkennt (DYMO 550/5XL über DYMO Connect). Sonst
 /// leer = Standardformat des Druckers.
-fn paper_for(printer: &str, setting: &str) -> String {
+pub(crate) fn paper_for(printer: &str, setting: &str) -> String {
     if !setting.trim().is_empty() {
         return setting.to_string();
     }
@@ -974,7 +974,7 @@ fn paper_for(printer: &str, setting: &str) -> String {
 }
 
 /// Etikettendrucker beim ersten Start: der erste, dessen Name nach Etikettendrucker aussieht.
-fn guess_printer() -> String {
+pub(crate) fn guess_printer() -> String {
     crate::spooler::list_printers().into_iter().find(|n| logic::looks_like_label_printer(n)).unwrap_or_default()
 }
 

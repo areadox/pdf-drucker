@@ -111,7 +111,7 @@ Nach Änderungen an Namen oder an der Anzahl der Drucker: `PDF-Ablage.exe sync` 
 
 ## Versandetiketten (z. B. DHL)
 
-> **Etikett aus einer PDF drucken, die schon irgendwo liegt** (Download, E-Mail-Anhang)? Dafür gibt es das eigenständige Programm **[Etikettendruck](etikettendruck/README.md)** im Ordner `etikettendruck` – dasselbe Etikettenfenster, aber ohne PDF-Drucker dazwischen und ohne dass PDF-Ablage installiert sein muss.
+> **Etikett aus einer PDF drucken, die schon irgendwo liegt** (Download, E-Mail-Anhang)? Dafür gibt es das eigenständige Programm **[Etikettendruck](etikettendruck/README.md)** im Ordner `etikettendruck` – dasselbe Etikettenfenster, aber ohne PDF-Drucker dazwischen und ohne dass PDF-Ablage installiert sein muss. Etikettendruck kann außerdem Internetmarken und DHL-Paketmarken direkt über die Schnittstellen von Post und DHL kaufen.
 
 Versandportale wie DHL liefern das Etikett meist als A4-PDF mit Hinweisen und Einlieferungsbeleg. Mit einem Versandetikett-Drucker kommt nur das Etikett aus dem Etikettendrucker:
 

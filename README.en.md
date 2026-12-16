@@ -111,7 +111,7 @@ After changing names or the number of printers: run `PDF-Ablage.exe sync` as adm
 
 ## Shipping labels (e.g. DHL)
 
-> **Printing a label from a PDF you already have** (download, e-mail attachment)? There is a standalone program for that: **[Etikettendruck](etikettendruck/README.en.md)** in the `etikettendruck` folder – the same label window, but without a PDF printer in between and without PDF-Ablage having to be installed.
+> **Printing a label from a PDF you already have** (download, e-mail attachment)? There is a standalone program for that: **[Etikettendruck](etikettendruck/README.en.md)** in the `etikettendruck` folder – the same label window, but without a PDF printer in between and without PDF-Ablage having to be installed. Etikettendruck can also buy Internetmarke stamps and DHL parcel labels directly through the Deutsche Post and DHL APIs.
 
 Shipping portals such as DHL usually deliver the label as an A4 PDF with notes and a posting receipt. With a shipping label printer, only the label comes out of the label printer:
 
