@@ -290,6 +290,30 @@ impl Kauf {
         Ok(())
     }
 
+    /// Vor dem ersten Kauf: AGB INTERNETMARKE anzeigen lassen und akzeptieren (wird gemerkt).
+    fn agb_bestaetigen(&mut self) -> bool {
+        if self.z.im_agb_akzeptiert {
+            return true;
+        }
+        let frage = tr!(
+            "Für den Kauf von Internetmarken gelten die Allgemeinen Geschäftsbedingungen INTERNETMARKE der Deutschen Post AG:\n{}\n\nJa: AGB akzeptieren und fortfahren\nNein: AGB zuerst im Browser lesen\nAbbrechen: nichts kaufen",
+            "Buying Internetmarke stamps is subject to the Deutsche Post AG INTERNETMARKE terms and conditions:\n{}\n\nYes: accept the terms and continue\nNo: read the terms in the browser first\nCancel: buy nothing",
+            im::AGB_URL
+        );
+        loop {
+            match ja_nein_abbrechen(self.h(), &frage) {
+                Some(true) => {
+                    self.z.im_agb_akzeptiert = true;
+                    let _ = self.z.speichern();
+                    log_info!("AGB INTERNETMARKE akzeptiert");
+                    return true;
+                }
+                Some(false) => form::link_oeffnen(im::AGB_URL),
+                None => return false,
+            }
+        }
+    }
+
     /// Internetmarke kaufen. Gibt (Marken, Ziel, Dokumentname) zum Drucken zurück.
     fn marke_kaufen(&mut self) -> Result<Option<(Vec<crate::logic::Image>, Ziel, String)>> {
         let h = self.h();
@@ -312,11 +336,15 @@ impl Kauf {
             _ => Ziel::Etikett,
         };
         let summe = produkt.preis_cent as i64 * anzahl as i64;
+        if !self.agb_bestaetigen() {
+            return Ok(None);
+        }
         let frage = tr!(
-            "{anzahl} × {} für insgesamt {} kaufen?\n\nDer Betrag wird sofort von Ihrer Portokasse abgebucht.",
-            "Buy {anzahl} × {} for {} in total?\n\nThe amount is debited from your Portokasse immediately.",
+            "{anzahl} × {} für insgesamt {} kaufen?\n\nDer Betrag wird sofort von Ihrer Portokasse abgebucht. Es gelten die AGB INTERNETMARKE der Deutschen Post ({}).",
+            "Buy {anzahl} × {} for {} in total?\n\nThe amount is debited from your Portokasse immediately. The Deutsche Post INTERNETMARKE terms and conditions apply ({}).",
             produkt.name,
-            im::euro(summe)
+            im::euro(summe),
+            im::AGB_URL
         );
         if !ja_nein(h, &frage) {
             return Ok(None);

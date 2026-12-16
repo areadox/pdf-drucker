@@ -19,6 +19,10 @@ use serde_json::{json, Value};
 pub const API: &str = "https://api-eu.dhl.com/post/de/shipping/im/v1";
 pub const PRODUKTE_API: &str = "https://api-eu.dhl.com/post/de/information/products/v1/products/versions?profile=IM-PARTNER";
 
+/// Allgemeine Geschäftsbedingungen INTERNETMARKE – müssen vor dem Kauf einbezogen werden
+/// (Nutzungsbedingungen der API, Ziffer 4.3)
+pub const AGB_URL: &str = "https://www.internetmarke.de/agb.html";
+
 /// Auflösung der gekauften Marken
 pub const DPI: f64 = 300.0;
 

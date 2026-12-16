@@ -79,7 +79,7 @@ Etikettendruck can also buy postage directly through the Deutsche Post and DHL A
 
 - **Internetmarke** (letters, postcards, goods and book shipments): choose product and quantity, buy. The amount is debited from your **Portokasse**. The stamps are printed in original size on the label printer or on envelopes (see above) – selectable under “Print on”. For window envelopes the stamp is enough; with **“Print sender and recipient on the stamp”** the address is part of the stamp (for envelopes without a window). Products and prices come from Deutsche Post and are refreshed once a day.
 - **DHL parcel label** (business customers with a DHL contract): enter recipient, product (Paket, Kleinpaket, Paket International, Europaket, Warenpost International) and weight. The label is billed via your **DHL business customer contract**, created in the chosen label format (default: thermal label 103 × 199 mm, fits DYMO 102 × 210 mm) and then opened in the label window – select the area and print as usual.
-- Etikettendruck asks before every purchase. Everything bought is **saved immediately** in `Documents\Etikettendruck\Käufe` (Deutsche Post response, stamps as ZIP/PNG, DHL labels as PDF) and logged in `kaeufe.csv` (date, product, amount, order or shipment number, recipient).
+- Etikettendruck asks before every purchase. Before the first Internetmarke purchase it shows the Deutsche Post [INTERNETMARKE terms and conditions](https://www.internetmarke.de/agb.html); they must be accepted (this is remembered). Everything bought is **saved immediately** in `Documents\Etikettendruck\Käufe` (Deutsche Post response, stamps as ZIP/PNG, DHL labels as PDF) and logged in `kaeufe.csv` (date, product, amount, order or shipment number, recipient).
 - **“Reprint purchased stamps …”** prints stamps from the purchase folder again. If you choose the saved `…_Internetmarke_….json`, the stamps are downloaded again from Deutsche Post – e.g. if the download failed after payment. You are not charged again.
 
 ### Recipients
@@ -94,7 +94,7 @@ You need a registered business: according to its terms, the Internetmarke API is
 
 1. **Portokasse** (for Internetmarke): create and top it up at [portokasse.deutschepost.de](https://portokasse.deutschepost.de).
 2. **DHL developer portal**: register at [developer.dhl.com](https://developer.dhl.com) and create an **app**. Add these APIs to it:
-   - *Deutsche Post INTERNETMARKE (Post & Parcel Germany)* – approval happens on working days and may take up to 24 hours; the *Products API* is then enabled automatically,
+   - *Deutsche Post INTERNETMARKE (Post & Parcel Germany)* – also request access via the [Deutsche Post form](https://www.deutschepost.de/formular-ima); approval only happens during business hours and may take up to 24 hours; the *Products API* is then enabled automatically,
    - *DHL Parcel DE Shipping (Post & Parcel Germany)* – only for DHL parcels.
    
    Note the app's **API key** and **API secret**.
@@ -102,9 +102,13 @@ You need a registered business: according to its terms, the Internetmarke API is
 4. **DHL parcels** need a **DHL business customer account** with an **EKP number** (10 digits). User and password are those of the [Post & DHL business customer portal](https://geschaeftskunden.dhl.de) (ideally a separate system user). The **participation** per product (2 characters, usually `01`) is listed there under *Vertragsdaten*.
 5. In Etikettendruck open **“Access data & sender …”**, enter everything, **“Test connection”**, save.
 
+**Trying Internetmarke without costs (developer Portokasse):** on request, Deutsche Post permanently converts a Portokasse into an unbilled *developer Portokasse*. Register a **new** Portokasse (with a real e-mail address) and **neither top it up nor use it before**. Then e-mail [it-csp@deutschepost.de](mailto:it-csp@deutschepost.de) asking for the conversion, with the **ID of the Portokasse** (shown after signing in to the Portokasse) and the registered e-mail address. After confirmation you can fill it with up to €1,000 of test credit at a time via *“Interne Aufladung”* in the web frontend. Stamps from it carry the note **“Muster”** and are not valid; the developer Portokasse may only be used for testing. The app must be approved under *Geschäftsanwendungen* there as well. In Etikettendruck simply enter its e-mail and password.
+
 **Trying it without a DHL contract:** with just the API key and secret you can switch on the **DHL test environment**. DHL's public test credentials are used then; there are no costs and the labels are invalid (file name with `_TEST`).
 
 **Fewer than 200 parcels a year without a contract:** DHL has a separate API for this, but it requires a publicly reachable server with a fixed IP address for the payment confirmation – it is not meant for a program on your own PC. Keep buying such labels in DHL's online franking in the browser and open the PDF in Etikettendruck.
+
+**Good to know:** if the Internetmarke API is not used for 180 days, Deutsche Post may end the access – then request it again. Etikettendruck reloads products and prices from Deutsche Post every day (for example, a new price list applies from 1 January 2027); **“Reload prices”** does this immediately.
 
 Passwords and the API secret are stored encrypted with the Windows data protection API and can only be read by your Windows account on this computer.
 

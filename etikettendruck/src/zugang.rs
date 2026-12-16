@@ -58,6 +58,8 @@ pub struct Zugang {
     pub dhl_druckformat: String,
     pub im_produkt: u32,
     pub im_mit_adresse: bool,
+    /// AGB INTERNETMARKE der Deutschen Post akzeptiert (Pflicht vor dem ersten Kauf)
+    pub im_agb_akzeptiert: bool,
     pub absender: Adresse,
 }
 

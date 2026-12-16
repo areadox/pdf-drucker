@@ -304,6 +304,15 @@ pub fn modal(parent: HWND, hwnd: HWND, fertig: impl Fn() -> bool) {
     }
 }
 
+/// Webseite im Standardbrowser öffnen.
+pub fn link_oeffnen(url: &str) {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    unsafe {
+        ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(url).as_ptr(), null(), null(), SW_SHOWNORMAL);
+    }
+}
+
 /// Ordner im Explorer öffnen.
 pub fn ordner_oeffnen(pfad: &std::path::Path) {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
