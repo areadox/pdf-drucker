@@ -75,10 +75,11 @@ Jede gewählte Marke kommt in **Originalgröße** auf einen eigenen Umschlag. Di
 
 ## Marken kaufen: Internetmarke und DHL-Paketmarke
 
-Etikettendruck kann Porto auch direkt über die Schnittstellen von Deutscher Post und DHL kaufen und gleich drucken – ohne Browser und ohne PDF dazwischen. Startfenster (Etikettendruck ohne PDF starten) → **„Internetmarke kaufen …“** bzw. **„DHL-Paketmarke erstellen …“**.
+Etikettendruck kann Porto auch direkt über die Schnittstellen von Deutscher Post und DHL kaufen und gleich drucken – ohne Browser und ohne PDF dazwischen. Startfenster (Etikettendruck ohne PDF starten) → **„Internetmarke kaufen …“** bzw. **„DHL-Paketmarke erstellen …“**. Im Kauf-Fenster wählen Sie oben die **Art**.
 
 - **Internetmarke** (Briefe, Postkarten, Waren- und Büchersendungen): Produkt und Anzahl wählen, kaufen. Der Betrag wird von Ihrer **Portokasse** abgebucht. Die Marken kommen in Originalgröße auf den Etikettendrucker oder auf Briefumschläge (siehe oben) – auswählbar unter „Drucken auf“. Für Fensterumschläge genügt die Marke; mit **„Absender und Empfänger mit auf die Marke drucken“** steht die Adresse mit auf der Marke (für Umschläge ohne Fenster). Produkte und Preise kommen von der Post und werden einmal am Tag aktualisiert.
-- **DHL-Paketmarke** (Geschäftskunden mit DHL-Vertrag): Empfänger, Produkt (Paket, Kleinpaket, Paket International, Europaket, Warenpost International) und Gewicht angeben. Das Label wird über Ihren **DHL-Geschäftskundenvertrag** abgerechnet, im gewählten Labelformat erstellt (Standard: Thermo-Etikett 103 × 199 mm, passt auf DYMO 102 × 210 mm) und danach im Etikettenfenster geöffnet – Bereich wählen, drucken, wie gewohnt.
+- **DHL-Paketmarke (Online-Frankierung, ohne Vertrag)** – für alle, die keinen DHL-Geschäftskundenvertrag haben (DHL nennt das „unter 200 Pakete im Jahr“): Empfänger und Produkt wählen (Päckchen, Paket 2 kg, 5 kg, 10 kg … – Preise kommen von DHL, abhängig vom Empfängerland), **„Zur Bezahlung …“**. Etikettendruck legt die Sendung bei DHL in einen Warenkorb und öffnet die **Bezahlseite im Browser**; bezahlt wird dort (PayPal, Kreditkarte usw.). Danach die **Warenkorb-Nummer** aus der Bestätigung (Bestätigungsseite bzw. Betreff der Bestätigungs-E-Mail an die Absender-E-Mail) ins Feld **„Warenkorb-Nr.“** eintragen und **„Label abrufen“** – das Label wird als PDF geladen, gespeichert und im Etikettenfenster geöffnet. Statt der Warenkorb-Nummer geht auch die **PAKID** eines einzelnen Labels. Nennt DHL die Warenkorb-Nummer schon beim Anlegen, trägt Etikettendruck sie selbst ein.
+- **DHL-Paketmarke (Geschäftskunden)** mit DHL-Vertrag: Empfänger, Produkt (Paket, Kleinpaket, Paket International, Europaket, Warenpost International) und Gewicht angeben. Das Label wird über Ihren **DHL-Geschäftskundenvertrag** abgerechnet, im gewählten Labelformat erstellt (Standard: Thermo-Etikett 103 × 199 mm, passt auf DYMO 102 × 210 mm) und danach im Etikettenfenster geöffnet – Bereich wählen, drucken, wie gewohnt.
 - Vor jedem Kauf fragt Etikettendruck nach. Vor dem ersten Kauf einer Internetmarke zeigt es die [AGB INTERNETMARKE](https://www.internetmarke.de/agb.html) der Deutschen Post an; sie müssen akzeptiert werden (das wird gemerkt). Alles Gekaufte wird **sofort gespeichert** in `Dokumente\Etikettendruck\Käufe` (Antwort der Post, Marken als ZIP/PNG, DHL-Labels als PDF) und in `kaeufe.csv` protokolliert (Datum, Produkt, Betrag, Bestell- bzw. Sendungsnummer, Empfänger).
 - **„Gekaufte Marken erneut drucken …“** druckt Marken aus dem Kauf-Ordner noch einmal. Wählen Sie dort die gespeicherte `…_Internetmarke_….json`, werden die Marken neu von der Post geladen – zum Beispiel, wenn nach dem Bezahlen das Herunterladen fehlschlug. Bezahlt wird dabei nicht noch einmal.
 
@@ -95,18 +96,21 @@ Sie brauchen ein Gewerbe: Die Internetmarke-Schnittstelle ist laut Nutzungsbedin
 1. **Portokasse** (für Internetmarken): unter [portokasse.deutschepost.de](https://portokasse.deutschepost.de) anlegen und aufladen.
 2. **DHL-Entwicklerportal**: unter [developer.dhl.com](https://developer.dhl.com) registrieren und eine **App** anlegen. Der App diese Schnittstellen hinzufügen:
    - *Deutsche Post INTERNETMARKE (Post & Parcel Germany)* – den Zugang zusätzlich über das [Formular der Deutschen Post](https://www.deutschepost.de/formular-ima) beantragen; freigeschaltet wird nur zu Geschäftszeiten, das kann bis zu 24 Stunden dauern; die *Products API* ist damit automatisch freigeschaltet,
-   - *DHL Parcel DE Shipping (Post & Parcel Germany)* – nur für DHL-Pakete.
+   - *DHL Parcel DE Private Shipping (Post & Parcel Germany)* – für DHL-Pakete **ohne Vertrag** (Online-Frankierung); braucht nur den API-Key,
+   - *DHL Parcel DE Shipping (Post & Parcel Germany)* – nur für DHL-Pakete **mit Geschäftskundenvertrag**.
    
-   **API-Key** und **API-Secret** der App notieren.
+   **API-Key** und **API-Secret** der App notieren. Eine App darf mehrere dieser Schnittstellen haben; Etikettendruck nutzt für alle denselben API-Key.
 3. In der **Portokasse** unter *Meine Daten → Geschäftsanwendungen* die App einmal **freigeben** – sonst meldet die Post „401 Unauthorized“.
 4. **DHL-Pakete** brauchen ein **DHL-Geschäftskundenkonto** mit **EKP-Nummer** (10 Ziffern). Benutzer und Passwort sind die des [Post & DHL Geschäftskundenportals](https://geschaeftskunden.dhl.de) (am besten ein eigener Systembenutzer). Die **Teilnahme** je Produkt (2 Zeichen, meist `01`) steht dort unter *Vertragsdaten*.
-5. In Etikettendruck **„Zugangsdaten & Absender …“** öffnen, alles eintragen, **„Verbindung testen“**, speichern.
+5. In Etikettendruck **„Zugangsdaten & Absender …“** öffnen, alles eintragen, **„Verbindung testen“**, speichern. Für die Online-Frankierung reichen API-Key und ein vollständiger **Absender mit E-Mail-Adresse in Deutschland** – Portokasse und Geschäftskundendaten können leer bleiben.
 
 **Internetmarken ohne Kosten ausprobieren (Entwickler-Portokasse):** Die Post stellt auf Wunsch eine Portokasse dauerhaft auf eine nicht abgerechnete *Entwickler-Portokasse* um. Dafür eine **neue** Portokasse registrieren (mit echter E-Mail-Adresse) und sie **vorher weder aufladen noch benutzen**. Dann eine E-Mail an [it-csp@deutschepost.de](mailto:it-csp@deutschepost.de) schicken mit der Bitte um Umstellung, der **ID der Portokasse** (steht nach der Anmeldung in der Portokasse) und der registrierten E-Mail-Adresse. Nach der Bestätigung lässt sie sich im Web-Frontend über *„Interne Aufladung“* mit jeweils bis zu 1.000 € Testguthaben füllen. Marken daraus tragen den Vermerk **„Muster“** und sind nicht gültig; die Entwickler-Portokasse ist nur für Tests erlaubt. Auch in ihr muss die App unter *Geschäftsanwendungen* freigegeben werden. In Etikettendruck tragen Sie dann einfach deren E-Mail und Passwort ein.
 
 **Ohne DHL-Vertrag ausprobieren:** Mit API-Key und Secret allein lässt sich die **DHL-Testumgebung** einschalten. Dann gelten die öffentlichen Testzugänge von DHL; es entstehen keine Kosten, die Labels sind ungültig (Dateiname mit `_TEST`).
 
-**Unter 200 Paketen im Jahr ohne Vertrag:** Dafür hat DHL eine eigene Schnittstelle, die aber einen öffentlich erreichbaren Server mit fester IP-Adresse für die Zahlungsbestätigung voraussetzt – für ein Programm auf dem eigenen PC ist sie nicht gedacht. Kaufen Sie solche Paketmarken weiter in der DHL Online-Frankierung im Browser und öffnen Sie die PDF in Etikettendruck.
+**Online-Frankierung in der Testumgebung:** Mit eingeschalteter DHL-Testumgebung gehen auch Warenkorb und Label-Abruf an die DHL-Sandbox. Deren Bezahlseite fragt nach einem Benutzer und Passwort, die Etikettendruck vor dem Öffnen anzeigt (öffentliche Testzugänge aus der DHL-Dokumentation).
+
+**Gut zu wissen zur Online-Frankierung:** Die Sendung wird bei DHL nur vorbereitet – erst mit der Bezahlung im Browser entsteht eine Paketmarke. Absender- und Empfängerangaben dürfen nur Zeichen aus dem westeuropäischen Zeichensatz (Latin-1) enthalten und keines von `?*^!#%$:{}[]`; Etikettendruck entfernt solche Zeichen vor dem Senden. Für Packstation oder Postfiliale tragen Sie als Straße „Packstation“ bzw. „Postfiliale“, als Hausnummer deren Nummer und als Adresszusatz die Postnummer ein. Den Ablauf ohne eigenen Server mit Rückmeldung von DHL hat DHL nicht ausdrücklich beschrieben; falls „Label abrufen“ mit der Warenkorb-Nummer nicht klappt, öffnen Sie das Label von der DHL-Bestätigungsseite als PDF in Etikettendruck.
 
 **Gut zu wissen:** Wird die Internetmarke-Schnittstelle 180 Tage lang nicht benutzt, kann die Post den Zugang beenden – dann neu beantragen. Produkte und Preise lädt Etikettendruck jeden Tag neu von der Post (zum 1. 1. 2027 gilt zum Beispiel eine neue Preisliste); mit **„Preise neu laden“** geht das auch sofort.
 
@@ -124,6 +128,7 @@ Alles liegt je Benutzer unter `%APPDATA%\Etikettendruck`:
 | `zugang.json` | Zugangsdaten für Post und DHL (Passwörter und Secret verschlüsselt), Absender, zuletzt gewählte Produkte |
 | `empfaenger.json` | gespeicherte Empfänger |
 | `internetmarke-produkte.json` | Produkte und Preise der Post (Zwischenspeicher für einen Tag) |
+| `dhl-online-produkte.json` | Produkte und Preise der DHL Online-Frankierung (Zwischenspeicher für einen Tag) |
 | `etikettendruck.log` | Protokoll (u. a. erkannte Rolle, verwendetes Format und bedruckbare Größe bei jedem Druck) |
 
 Gekaufte Marken, Labels und das Kaufprotokoll liegen in `Dokumente\Etikettendruck\Käufe`.

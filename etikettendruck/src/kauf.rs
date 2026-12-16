@@ -1,10 +1,12 @@
-//! Fenster „Marke kaufen“: Internetmarke (Deutsche Post) oder DHL-Paketmarke (Geschäftskunden).
+//! Fenster „Marke kaufen“: Internetmarke (Deutsche Post), DHL-Paketmarke über die
+//! Online-Frankierung (ohne Vertrag) oder DHL-Paketmarke für Geschäftskunden.
 //!
 //! Empfänger eintippen, aus den gespeicherten wählen oder per CSV importieren; Produkt wählen;
 //! nach einer Rückfrage kaufen. Internetmarken werden danach gleich auf Etikett oder Umschlag
 //! gedruckt, DHL-Labels im Etikettenfenster geöffnet.
 
 use crate::adressen::{self, Adressbuch, Adresse};
+use crate::dhl_online;
 use crate::dhl_paket;
 use crate::form::{self, *};
 use crate::i18n::t;
@@ -20,8 +22,14 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{DefWindowProcW, DestroyWindow,
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Art {
     Internetmarke,
+    /// DHL Online-Frankierung (Privatkunden, ohne Vertrag, Bezahlung im Browser)
+    DhlOnline,
+    /// DHL-Geschäftskunden (Abrechnung über den Vertrag)
     DhlPaket,
 }
+
+/// Reihenfolge in der Auswahl „Art“
+const ARTEN: [Art; 3] = [Art::Internetmarke, Art::DhlOnline, Art::DhlPaket];
 
 const ID_ART: i32 = 401;
 const ID_ZUGANG: i32 = 402;
@@ -52,6 +60,9 @@ const L_GEWICHT: i32 = 451;
 const L_REF: i32 = 452;
 const L_FORMAT: i32 = 453;
 const L_ZIEL: i32 = 454;
+const ID_ONR: i32 = 438;
+const ID_ABRUFEN: i32 = 439;
+const L_ONR: i32 = 455;
 
 const CLIENT_W: i32 = 700;
 const CLIENT_H: i32 = 540;
@@ -67,6 +78,8 @@ struct Kauf {
     z: Zugang,
     buch: Adressbuch,
     produkte: Vec<Produkt>,
+    /// Produktkatalog der DHL Online-Frankierung
+    katalog: Vec<dhl_online::Produkt>,
     /// DHL-Label, das nach dem Schließen im Etikettenfenster geöffnet werden soll
     ergebnis: Option<PathBuf>,
 }
@@ -136,14 +149,28 @@ impl Kauf {
         self.art = art;
         let h = self.h();
         let im_ = art == Art::Internetmarke;
-        set_combo(h, ID_ART, Some(if im_ { 0 } else { 1 }));
-        for id in [ID_ANZAHL, L_ANZAHL, ID_MITADR, ID_ZIEL, L_ZIEL, ID_NEULADEN] {
+        let online = art == Art::DhlOnline;
+        let paket = art == Art::DhlPaket;
+        set_combo(h, ID_ART, ARTEN.iter().position(|a| *a == art));
+        for id in [ID_ANZAHL, L_ANZAHL, ID_MITADR, ID_ZIEL, L_ZIEL] {
             sichtbar(h, id, im_);
         }
         for id in [ID_GEWICHT, L_GEWICHT, ID_REF, L_REF, ID_FORMAT, L_FORMAT] {
-            sichtbar(h, id, !im_);
+            sichtbar(h, id, paket);
         }
-        set_label(h, form::IDOK, if im_ { t("Kaufen …", "Buy …") } else { t("Label erstellen …", "Create label …") });
+        for id in [ID_ONR, L_ONR, ID_ABRUFEN] {
+            sichtbar(h, id, online);
+        }
+        sichtbar(h, ID_NEULADEN, !paket);
+        set_label(
+            h,
+            form::IDOK,
+            match art {
+                Art::Internetmarke => t("Kaufen …", "Buy …"),
+                Art::DhlOnline => t("Zur Bezahlung …", "Go to payment …"),
+                Art::DhlPaket => t("Label erstellen …", "Create label …"),
+            },
+        );
         self.produkte_fuellen(false);
     }
 
@@ -170,6 +197,40 @@ impl Kauf {
                     .position(|p| p.code == self.z.im_produkt)
                     .or_else(|| self.produkte.iter().position(|p| p.code == 1))
                     .or((!items.is_empty()).then_some(0));
+                fill_combo(h, ID_PRODUKT, &items, sel);
+            }
+            Art::DhlOnline => {
+                if (self.katalog.is_empty() || neu_laden) && self.z.dhl_online_bereit() {
+                    set_label(h, ID_INFO, t("DHL-Produkte und Preise werden geladen …", "Loading DHL products and prices …"));
+                    bitte_warten(h);
+                    match dhl_online::katalog(&self.z, neu_laden) {
+                        Ok(p) => self.katalog = p,
+                        Err(e) => {
+                            set_label(h, ID_INFO, &format!("{e:#}"));
+                            fill_combo::<&str>(h, ID_PRODUKT, &[], None);
+                            return;
+                        }
+                    }
+                }
+                let land = self.adresse_lesen().land_iso3().to_string();
+                let items: Vec<String> = self
+                    .katalog
+                    .iter()
+                    .map(|p| match p.preis(&land) {
+                        Some(c) => format!("{} – {}", p.name, im::euro(c as i64)),
+                        None => tr!("{} – nicht in dieses Land", "{} – not to this country", p.name),
+                    })
+                    .collect();
+                let passt = |p: &dhl_online::Produkt| p.preis(&land).is_some();
+                let sel = combo_index(h, ID_PRODUKT)
+                    .filter(|_| !neu_laden)
+                    .and_then(|i| self.katalog.get(i))
+                    .filter(|p| passt(p))
+                    .map(|p| p.id.clone())
+                    .or_else(|| Some(self.z.dhl_online_produkt.clone()))
+                    .and_then(|id| self.katalog.iter().position(|p| p.id == id && passt(p)))
+                    .or_else(|| self.katalog.iter().position(|p| p.id == "PAK05" && passt(p)))
+                    .or_else(|| self.katalog.iter().position(passt));
                 fill_combo(h, ID_PRODUKT, &items, sel);
             }
             Art::DhlPaket => {
@@ -211,6 +272,37 @@ impl Kauf {
                         }
                         None => t("Bitte ein Produkt wählen.", "Please choose a product.").into(),
                     }
+                }
+            }
+            Art::DhlOnline => {
+                let land = self.adresse_lesen().land_iso3().to_string();
+                if !self.z.dhl_online_bereit() {
+                    t(
+                        "Es fehlt noch der API-Key einer App aus dem DHL-Entwicklerportal mit der Schnittstelle „Parcel DE Private Shipping“. → „Zugangsdaten & Absender …“",
+                        "The API key of an app from the DHL developer portal with the “Parcel DE Private Shipping” API is still missing. → “Access data & sender …”",
+                    )
+                    .to_string()
+                } else {
+                    let preis = combo_index(h, ID_PRODUKT)
+                        .and_then(|i| self.katalog.get(i))
+                        .and_then(|p| p.preis(&land).map(|c| (p, c)));
+                    let mut s = match preis {
+                        Some((p, c)) => tr!(
+                            "{}: {}. Ohne Vertrag – bezahlt wird im Browser bei DHL (PayPal, Kreditkarte …). ",
+                            "{}: {}. No contract needed – you pay in the browser at DHL (PayPal, credit card …). ",
+                            p.name,
+                            im::euro(c as i64)
+                        ),
+                        None => t("Bitte ein Produkt wählen, das in das Empfängerland geht. ", "Please choose a product available for the recipient's country. ").into(),
+                    };
+                    s.push_str(t(
+                        "Nach dem Bezahlen die Warenkorb-Nummer aus der Bestätigung (Seite oder E-Mail) unten eintragen und „Label abrufen“.",
+                        "After paying, enter the shopping cart number from the confirmation (page or e-mail) below and click “Fetch label”.",
+                    ));
+                    if self.z.dhl_sandbox {
+                        s.push_str(t(" TESTUMGEBUNG: Label ungültig.", " TEST ENVIRONMENT: label invalid."));
+                    }
+                    s
                 }
             }
             Art::DhlPaket => {
@@ -427,6 +519,158 @@ impl Kauf {
         Ok(Some((marken, ziel, format!("Internetmarke {}", kauf.bestellnummer))))
     }
 
+    /// DHL Online-Frankierung: Warenkorb anlegen und die Bezahlseite im Browser öffnen.
+    fn online_bezahlen(&mut self) -> Result<()> {
+        let h = self.h();
+        let empf = self.adresse_lesen();
+        let land = empf.land_iso3().to_string();
+        let (produkt, preis) = combo_index(h, ID_PRODUKT)
+            .and_then(|i| self.katalog.get(i))
+            .and_then(|p| p.preis(&land).map(|c| (p.clone(), c)))
+            .ok_or_else(|| anyhow::anyhow!("{}", t("Bitte ein Produkt wählen, das in das Empfängerland geht.", "Please choose a product available for the recipient's country.")))?;
+        self.absender_pruefen()?;
+        if !self.z.absender.email.contains('@') {
+            bail!(
+                "{}",
+                t(
+                    "Beim Absender fehlt die E-Mail-Adresse – dorthin schickt DHL die Bestätigung mit der Warenkorb-Nummer. Bitte unter „Zugangsdaten & Absender …“ ergänzen.",
+                    "The sender's e-mail address is missing – DHL sends the confirmation with the shopping cart number there. Please add it under “Access data & sender …”."
+                )
+            );
+        }
+        if self.z.absender.land_iso3() != "DEU" {
+            bail!("{}", t("Der Absender muss in Deutschland sein.", "The sender must be in Germany."));
+        }
+        Self::empfaenger_pruefen(&empf)?;
+        let plz = empf.plz.trim();
+        if land == "DEU" && (plz.len() != 5 || !plz.chars().all(|c| c.is_ascii_digit())) {
+            bail!("{}", t("Die PLZ des Empfängers muss fünfstellig sein.", "The recipient's postcode must have five digits."));
+        }
+        let mut frage = tr!(
+            "{} für {} an\n{}\nbei DHL in den Warenkorb legen und die Bezahlseite im Browser öffnen?\n\nBezahlt wird erst dort. Danach die Warenkorb-Nummer aus der Bestätigung hier eintragen und „Label abrufen“.",
+            "Put {} for {} to\n{}\ninto a DHL shopping cart and open the payment page in the browser?\n\nYou only pay there. Afterwards enter the shopping cart number from the confirmation here and click “Fetch label”.",
+            produkt.name,
+            im::euro(preis as i64),
+            empf.kurz()
+        );
+        if self.z.dhl_sandbox {
+            frage.push_str(&tr!(
+                "\n\n(Testumgebung: Die Bezahlseite fragt nach Benutzer „{}“ und Passwort „{}“.)",
+                "\n\n(Test environment: the payment page asks for user “{}” and password “{}”.)",
+                dhl_online::SANDBOX_FRONTEND.0,
+                dhl_online::SANDBOX_FRONTEND.1
+            ));
+        }
+        if !ja_nein(h, &frage) {
+            return Ok(());
+        }
+        set_label(h, ID_INFO, t("Warenkorb wird bei DHL angelegt …", "Creating shopping cart at DHL …"));
+        bitte_warten(h);
+        let (antwort, url, nummer) = dhl_online::warenkorb_anlegen(&self.z, &produkt.id, &self.z.absender, &empf)?;
+        let test = if self.z.dhl_sandbox { "_TEST" } else { "" };
+        let json_pfad = kaeufe::speichern(&format!("{}_DHL-Online{test}_Warenkorb.json", kaeufe::zeitstempel()), antwort.as_bytes())?;
+        kaeufe::protokoll(
+            if self.z.dhl_sandbox { "DHL Online (Test, Warenkorb)" } else { "DHL Online (Warenkorb)" },
+            &produkt.name,
+            Some(preis as i64),
+            nummer.as_deref().unwrap_or(""),
+            &empf.kurz(),
+            &json_pfad,
+        );
+        log_info!("DHL-Online-Warenkorb angelegt: {} an {}, Nummer {:?}", produkt.id, empf.kurz(), nummer);
+        self.buch.benutzt(&empf);
+        self.buch.speichern();
+        self.z.dhl_online_produkt = produkt.id.clone();
+        let _ = self.z.speichern();
+        if let Some(n) = &nummer {
+            set_text(h, ID_ONR, n);
+        }
+        form::link_oeffnen(&url);
+        set_label(
+            h,
+            ID_INFO,
+            t(
+                "Die Bezahlseite ist im Browser geöffnet. Nach dem Bezahlen die Warenkorb-Nummer (steht auf der Bestätigungsseite und im Betreff der Bestätigungs-E-Mail) oder die PAKID eines Labels unten eintragen und „Label abrufen“.",
+                "The payment page is open in the browser. After paying, enter the shopping cart number (shown on the confirmation page and in the subject of the confirmation e-mail) or the PAKID of a label below and click “Fetch label”.",
+            ),
+        );
+        Ok(())
+    }
+
+    /// DHL Online-Frankierung: bezahlte Labels mit der Warenkorb-Nummer (oder einer PAKID) laden.
+    /// Gibt den Pfad des ersten Labels zurück.
+    fn online_abrufen(&mut self) -> Result<Option<PathBuf>> {
+        let h = self.h();
+        let nummer: String = get_text(h, ID_ONR).chars().filter(|c| !c.is_whitespace()).collect();
+        if nummer.is_empty() {
+            bail!(
+                "{}",
+                t(
+                    "Bitte die Warenkorb-Nummer aus der DHL-Bestätigung (oder eine PAKID) eintragen.",
+                    "Please enter the shopping cart number from the DHL confirmation (or a PAKID)."
+                )
+            );
+        }
+        if !self.z.dhl_online_bereit() {
+            bail!("{}", t("Es fehlt der API-Key. → „Zugangsdaten & Absender …“", "The API key is missing. → “Access data & sender …”"));
+        }
+        set_label(h, ID_INFO, t("Labels werden bei DHL abgerufen …", "Fetching labels from DHL …"));
+        bitte_warten(h);
+        // Erst als Warenkorb versuchen, sonst als PAKID eines einzelnen Labels
+        let sendungen = match dhl_online::warenkorb_laden(&self.z, &nummer) {
+            Ok(w) if w.sendungen.iter().any(|(p, _)| !p.is_empty()) => w.sendungen,
+            Ok(w) => bail!(
+                "{}",
+                tr!(
+                    "Der Warenkorb {nummer} enthält noch keine Labels (Zustand: {}). Ist er schon bezahlt? Dann bitte etwas später erneut versuchen.",
+                    "Shopping cart {nummer} has no labels yet (state: {}). Has it been paid? Then please try again a little later.",
+                    if w.zustand.is_empty() { "?" } else { &w.zustand }
+                )
+            ),
+            Err(e_wk) => {
+                log_warn!("DHL-Warenkorb {nummer} nicht geladen, versuche PAKID: {e_wk:#}");
+                vec![(nummer.clone(), String::new())]
+            }
+        };
+        let test = if self.z.dhl_sandbox { "_TEST" } else { "" };
+        let ts = kaeufe::zeitstempel();
+        let mut pfade = Vec::new();
+        for (pakid, sendung) in sendungen.iter().filter(|(p, _)| !p.is_empty()) {
+            let pdf = dhl_online::label(&self.z, pakid).map_err(|e| {
+                anyhow::anyhow!(
+                    "{e:#}\n\n{}",
+                    t(
+                        "Bitte die Nummer prüfen: gemeint ist die Warenkorb-Nummer aus der DHL-Bestätigung oder die PAKID eines Labels.",
+                        "Please check the number: it should be the shopping cart number from the DHL confirmation or the PAKID of a label."
+                    )
+                )
+            })?;
+            let kennung = if sendung.is_empty() { pakid } else { sendung };
+            let pfad = kaeufe::speichern(&format!("{ts}_DHL-Online{test}_{kennung}.pdf"), &pdf)?;
+            kaeufe::protokoll(
+                if self.z.dhl_sandbox { "DHL Online (Test)" } else { "DHL Online" },
+                &format!("PAKID {pakid}"),
+                None,
+                kennung,
+                "",
+                &pfad,
+            );
+            log_info!("DHL-Online-Label geladen: PAKID {pakid}, Sendung {sendung}, {}", pfad.display());
+            pfade.push(pfad);
+        }
+        if pfade.len() > 1 {
+            info(
+                h,
+                &tr!(
+                    "{} Labels geladen und im Kauf-Ordner gespeichert. Das erste öffnet sich jetzt im Etikettenfenster, die anderen über „PDF öffnen“.",
+                    "{} labels downloaded and saved in the purchase folder. The first one opens in the label window now, the others via “Open PDF”.",
+                    pfade.len()
+                ),
+            );
+        }
+        Ok(pfade.into_iter().next())
+    }
+
     /// DHL-Label erstellen. Gibt den Pfad der gespeicherten PDF zurück.
     fn paket_kaufen(&mut self) -> Result<Option<PathBuf>> {
         let h = self.h();
@@ -503,7 +747,7 @@ fn on_command(hwnd: HWND, id: i32, code: u32) {
     match (id, code) {
         (ID_ART, CBN_SELCHANGE) => {
             with(|st| {
-                let art = if combo_index(hwnd, ID_ART) == Some(1) { Art::DhlPaket } else { Art::Internetmarke };
+                let art = combo_index(hwnd, ID_ART).and_then(|i| ARTEN.get(i)).copied().unwrap_or(Art::Internetmarke);
                 st.art_setzen(art);
             });
         }
@@ -516,6 +760,28 @@ fn on_command(hwnd: HWND, id: i32, code: u32) {
         }
         (ID_NEULADEN, BN_CLICKED) => {
             with(|st| st.produkte_fuellen(true));
+        }
+        (ID_LAND, CBN_SELCHANGE) => {
+            // Preise der Online-Frankierung hängen vom Empfängerland ab
+            with(|st| {
+                if st.art == Art::DhlOnline {
+                    st.produkte_fuellen(false);
+                }
+            });
+        }
+        (ID_ABRUFEN, BN_CLICKED) => {
+            let r = with(|st| st.online_abrufen());
+            match r {
+                Some(Ok(Some(pfad))) => {
+                    with(|st| st.ergebnis = Some(pfad));
+                    unsafe { DestroyWindow(hwnd) };
+                }
+                Some(Ok(None)) | None => {}
+                Some(Err(e)) => {
+                    with(|st| st.info());
+                    fehler(hwnd, &format!("{e:#}"));
+                }
+            }
         }
         (ID_BUCH, CBN_SELCHANGE) => {
             with(|st| {
@@ -536,6 +802,7 @@ fn on_command(hwnd: HWND, id: i32, code: u32) {
                 with(|st| {
                     st.z = Zugang::laden();
                     st.produkte.clear();
+                    st.katalog.clear();
                     let art = st.art;
                     st.art_setzen(art);
                 });
@@ -563,6 +830,12 @@ fn on_command(hwnd: HWND, id: i32, code: u32) {
                             with(|st| st.info());
                             fehler(hwnd, &format!("{e:#}"));
                         }
+                    }
+                }
+                Some(Art::DhlOnline) => {
+                    if let Some(Err(e)) = with(|st| st.online_bezahlen()) {
+                        with(|st| st.info());
+                        fehler(hwnd, &format!("{e:#}"));
                     }
                 }
                 Some(Art::DhlPaket) => {
@@ -670,13 +943,25 @@ pub fn run(parent: HWND, art: Art) -> Option<PathBuf> {
     f.edit(ID_REF, FX + 154, 338, 200, false);
     f.ctl("STATIC", t("Labelformat:", "Label format:"), 0, (LX, 374, 110, 20), L_FORMAT);
     f.combo(ID_FORMAT, FX, 370, 450);
+    f.ctl("STATIC", t("Warenkorb-Nr.:", "Cart number:"), 0, (LX, 342, 110, 20), L_ONR);
+    f.edit(ID_ONR, FX, 338, 260, false);
+    f.button(ID_ABRUFEN, t("Label abrufen", "Fetch label"), (FX + 270, 336, 150, 28), false);
     f.ctl("STATIC", "", 0, (LX, 412, 668, 70), ID_INFO);
     // Knöpfe
     f.button(ID_ORDNER, t("Kauf-Ordner öffnen", "Open purchase folder"), (LX, 494, 170, 32), false);
     f.button(form::IDOK, "", (400, 494, 150, 32), true);
     f.button(form::IDCANCEL, t("Schließen", "Close"), (558, 494, 126, 32), false);
 
-    fill_combo(h, ID_ART, &[t("Internetmarke (Deutsche Post)", "Internetmarke (Deutsche Post)"), t("DHL-Paketmarke (Geschäftskunden)", "DHL parcel label (business customers)")], Some(0));
+    fill_combo(
+        h,
+        ID_ART,
+        &[
+            t("Internetmarke (Deutsche Post)", "Internetmarke (Deutsche Post)"),
+            t("DHL-Paketmarke (Online-Frankierung, ohne Vertrag)", "DHL parcel label (online franking, no contract)"),
+            t("DHL-Paketmarke (Geschäftskunden)", "DHL parcel label (business customers)"),
+        ],
+        Some(0),
+    );
     let laender: Vec<String> = adressen::LAENDER.iter().map(|l| t(l.2, l.3).to_string()).collect();
     fill_combo(h, ID_LAND, &laender, Some(0));
     fill_combo(
@@ -692,8 +977,9 @@ pub fn run(parent: HWND, art: Art) -> Option<PathBuf> {
     set_text(h, ID_GEWICHT, "1");
     set_check(h, ID_MITADR, z.im_mit_adresse);
     cue(h, ID_REF, t("optional, z. B. Rechnungsnr.", "optional, e.g. invoice no."));
+    cue(h, ID_ONR, t("aus der DHL-Bestätigung", "from the DHL confirmation"));
 
-    let st = Kauf { form: f, art, z, buch: Adressbuch::laden(), produkte: Vec::new(), ergebnis: None };
+    let st = Kauf { form: f, art, z, buch: Adressbuch::laden(), produkte: Vec::new(), katalog: Vec::new(), ergebnis: None };
     st.buch_fuellen();
     st.form.zeigen();
     KAUF.with(|s| *s.borrow_mut() = Some(st));

@@ -47,10 +47,15 @@ fn on_command(hwnd: HWND, id: i32) {
             }
         }
         ID_MARKE => {
-            kauf::run(hwnd, Art::Internetmarke);
+            if let Some(pdf) = kauf::run(hwnd, Art::Internetmarke) {
+                beenden_mit(hwnd, Some(pdf));
+            }
         }
         ID_PAKET => {
-            if let Some(pdf) = kauf::run(hwnd, Art::DhlPaket) {
+            // Ohne Geschäftskundenzugang die Online-Frankierung vorschlagen
+            let z = crate::zugang::Zugang::laden();
+            let art = if z.dhl_bereit() && !z.dhl_sandbox { Art::DhlPaket } else { Art::DhlOnline };
+            if let Some(pdf) = kauf::run(hwnd, art) {
                 beenden_mit(hwnd, Some(pdf));
             }
         }

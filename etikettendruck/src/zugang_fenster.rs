@@ -110,6 +110,13 @@ impl Fenster {
         } else {
             zeilen.push(t("Portokasse: nicht vollständig eingetragen.", "Portokasse: not completely entered.").into());
         }
+        if z.dhl_online_bereit() {
+            let wo = if z.dhl_sandbox { t(" (Testumgebung)", " (test environment)") } else { "" };
+            zeilen.push(match crate::dhl_online::katalog(&z, true) {
+                Ok(p) => tr!("DHL Online-Frankierung{wo}: {} Produkte.", "DHL online franking{wo}: {} products.", p.len()),
+                Err(e) => tr!("DHL Online-Frankierung{wo}: {e:#}", "DHL online franking{wo}: {e:#}"),
+            });
+        }
         if z.dhl_bereit() {
             let wo = if z.dhl_sandbox { t(" (Testumgebung)", " (test environment)") } else { "" };
             zeilen.push(match crate::dhl_paket::anmelden(&z) {

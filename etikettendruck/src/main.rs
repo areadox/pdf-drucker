@@ -26,6 +26,7 @@ mod logging;
 mod i18n;
 mod adressen;
 mod config;
+mod dhl_online;
 mod dhl_paket;
 mod dymo;
 mod envelope;
@@ -95,6 +96,9 @@ fn command(cmd: &str, args: &[String]) -> Option<Result<i32>> {
                 }
                 Some("paket") => {
                     kauf::run(std::ptr::null_mut(), kauf::Art::DhlPaket);
+                }
+                Some("online") => {
+                    kauf::run(std::ptr::null_mut(), kauf::Art::DhlOnline);
                 }
                 _ => {
                     kauf::run(std::ptr::null_mut(), kauf::Art::Internetmarke);

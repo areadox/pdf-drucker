@@ -128,7 +128,7 @@ jobs:
           Stop-Process $st -Force
 
           "== Kauf- und Zugangsdaten-Fenster (ohne Zugangsdaten) =="
-          foreach ($f in @(@('fenstertest','marke','^(Marke kaufen|Buy postage)$'), @('fenstertest','paket','^(Marke kaufen|Buy postage)$'), @('fenstertest','zugang','^(Zugangsdaten|Access data)'))) {
+          foreach ($f in @(@('fenstertest','marke','^(Marke kaufen|Buy postage)$'), @('fenstertest','paket','^(Marke kaufen|Buy postage)$'), @('fenstertest','online','^(Marke kaufen|Buy postage)$'), @('fenstertest','zugang','^(Zugangsdaten|Access data)'))) {
             $k = Start-Process $exe -ArgumentList $f[0], $f[1] -PassThru
             Start-Sleep 5
             if ($k.HasExited) { throw "Fenster $($f[1]) hat sich beendet (Exit $($k.ExitCode))" }

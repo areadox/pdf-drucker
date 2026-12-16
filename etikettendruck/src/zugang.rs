@@ -60,6 +60,8 @@ pub struct Zugang {
     pub im_mit_adresse: bool,
     /// AGB INTERNETMARKE der Deutschen Post akzeptiert (Pflicht vor dem ersten Kauf)
     pub im_agb_akzeptiert: bool,
+    /// DHL Online-Frankierung (ohne Vertrag): zuletzt gewähltes Produkt, z. B. „PAK05“
+    pub dhl_online_produkt: String,
     pub absender: Adresse,
 }
 
@@ -106,6 +108,11 @@ impl Zugang {
             && !self.api_secret.is_empty()
             && !self.portokasse_benutzer.trim().is_empty()
             && !self.portokasse_passwort.is_empty()
+    }
+
+    /// DHL Online-Frankierung braucht nur den API-Key.
+    pub fn dhl_online_bereit(&self) -> bool {
+        !self.api_key.trim().is_empty()
     }
 
     pub fn dhl_bereit(&self) -> bool {
