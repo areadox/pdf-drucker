@@ -87,6 +87,21 @@ fn command(cmd: &str, args: &[String]) -> Option<Result<i32>> {
             ui::message(&format!("{} {}", config::APP_NAME, config::APP_VERSION), false);
             Ok(0)
         }
+        // Für den Build-Test: Fenster ohne Klick öffnen
+        "fenstertest" => {
+            match args.first().map(String::as_str) {
+                Some("zugang") => {
+                    zugang_fenster::run(std::ptr::null_mut());
+                }
+                Some("paket") => {
+                    kauf::run(std::ptr::null_mut(), kauf::Art::DhlPaket);
+                }
+                _ => {
+                    kauf::run(std::ptr::null_mut(), kauf::Art::Internetmarke);
+                }
+            }
+            Ok(0)
+        }
         "help" | "--help" | "-h" | "/?" => {
             ui::message(help(), false);
             Ok(0)
@@ -136,6 +151,6 @@ fn main() {
 
 /// Ist `cmd` ein Befehl (und keine PDF-Datei)? Eine vorhandene Datei gleichen Namens geht vor.
 fn command_name(cmd: &str) -> bool {
-    matches!(cmd, "selftest" | "make-test-pdf" | "version" | "--version" | "help" | "--help" | "-h" | "/?")
+    matches!(cmd, "selftest" | "make-test-pdf" | "version" | "--version" | "help" | "--help" | "-h" | "/?" | "fenstertest")
         && !Path::new(cmd).is_file()
 }

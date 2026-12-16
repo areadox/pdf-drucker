@@ -114,6 +114,17 @@ jobs:
           "Fenstertitel: $titel"
           if ($titel -notlike 'Etikettendruck*') { throw "Startfenster nicht gefunden (Titel: $titel)" }
           Stop-Process $st -Force
+
+          "== Kauf- und Zugangsdaten-Fenster (ohne Zugangsdaten) =="
+          foreach ($f in @(@('fenstertest','marke','Marke kaufen'), @('fenstertest','paket','Marke kaufen'), @('fenstertest','zugang','Zugangsdaten*'))) {
+            $k = Start-Process $exe -ArgumentList $f[0], $f[1] -PassThru
+            Start-Sleep 5
+            if ($k.HasExited) { throw "Fenster $($f[1]) hat sich beendet (Exit $($k.ExitCode))" }
+            $titel = (Get-Process -Id $k.Id).MainWindowTitle
+            "Fenstertitel ($($f[1])): $titel"
+            if ($titel -notlike $f[2]) { throw "Fenster $($f[1]) nicht gefunden (Titel: $titel)" }
+            Stop-Process $k -Force
+          }
           "== Protokoll =="
           Get-Content "$env:APPDATA\Etikettendruck\etikettendruck.log" -ErrorAction SilentlyContinue | ForEach-Object { "  | $_" }
 
