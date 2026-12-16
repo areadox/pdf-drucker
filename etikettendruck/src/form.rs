@@ -311,7 +311,7 @@ pub fn ordner_oeffnen(pfad: &std::path::Path) {
         ShellExecuteW(
             null_mut(),
             wide("open").as_ptr(),
-            wide(&pfad.to_string_lossy()).as_ptr(),
+            wide(pfad.as_os_str()).as_ptr(),
             null(),
             null(),
             SW_SHOWNORMAL,
