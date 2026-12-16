@@ -2,9 +2,9 @@
 
 *Deutsch · [English](README.en.md)*
 
-**Versandetiketten und Internetmarken aus einer PDF auf den Etikettendrucker oder Briefumschlag – ohne Umweg über A4.**
+**Versandetiketten und Internetmarken aus einer PDF auf den Etikettendrucker oder Briefumschlag – ohne Umweg über A4. Internetmarken und DHL-Paketmarken auf Wunsch direkt kaufen.**
 
-Etikettendruck öffnet eine PDF (z. B. ein DHL-Etikett im A4-Format), Sie ziehen mit der Maus einen Rahmen um das Etikett, und nur dieser Bereich kommt in voller Druckerauflösung aus dem Etikettendrucker (z. B. DYMO LabelWriter mit Etiketten 102 × 210 mm). Internetmarken der Deutschen Post werden auf dem A4-Bogen erkannt und einzeln in Originalgröße auf Etiketten oder direkt auf Briefumschläge gedruckt.
+Etikettendruck öffnet eine PDF (z. B. ein DHL-Etikett im A4-Format), Sie ziehen mit der Maus einen Rahmen um das Etikett, und nur dieser Bereich kommt in voller Druckerauflösung aus dem Etikettendrucker (z. B. DYMO LabelWriter mit Etiketten 102 × 210 mm). Internetmarken der Deutschen Post werden auf dem A4-Bogen erkannt und einzeln in Originalgröße auf Etiketten oder direkt auf Briefumschläge gedruckt. Mit eigenen Zugangsdaten kauft Etikettendruck Internetmarken (Portokasse) und DHL-Paketmarken (Geschäftskunden) auch direkt über die Schnittstellen von Post und DHL – siehe [Marken kaufen](#marken-kaufen-internetmarke-und-dhl-paketmarke).
 
 Das Programm ist aus dem Versandetikett-Fenster von [PDF-Ablage](../README.md) hervorgegangen, läuft aber **ganz eigenständig** – PDF-Ablage muss nicht installiert sein. Es ist freie Software unter der GNU General Public License (siehe [Lizenz](#lizenz)) und spricht Deutsch und Englisch, standardmäßig in der Sprache von Windows.
 
@@ -23,7 +23,7 @@ Das Programm ist aus dem Versandetikett-Fenster von [PDF-Ablage](../README.md) h
 - **Rechtsklick** auf die PDF → **„Etikett drucken“**
 - **„Öffnen mit“ → Etikettendruck**
 - PDF auf **Etikettendruck.exe** bzw. die Desktop-Verknüpfung ziehen
-- Etikettendruck über das **Startmenü** starten – dann erscheint ein Öffnen-Dialog (er beginnt im Ordner der zuletzt geöffneten PDF, sonst in *Downloads*)
+- Etikettendruck über das **Startmenü** starten – im Startfenster **„PDF öffnen …“** (der Dialog beginnt im Ordner der zuletzt geöffneten PDF, sonst in *Downloads*) oder die PDF ins Startfenster ziehen
 - Im offenen Fenster: **„Andere PDF öffnen …“** oder eine PDF ins Fenster **ziehen**
 
 Die PDF wird beim Öffnen einmal eingelesen. Danach dürfen Sie sie verschieben oder löschen.
@@ -73,6 +73,41 @@ Statt auf Etiketten lassen sich die erkannten Marken auch direkt auf **Briefumsc
 
 Jede gewählte Marke kommt in **Originalgröße** auf einen eigenen Umschlag. Die Einstellungen werden in `umschlag.json` gemerkt (siehe unten).
 
+## Marken kaufen: Internetmarke und DHL-Paketmarke
+
+Etikettendruck kann Porto auch direkt über die Schnittstellen von Deutscher Post und DHL kaufen und gleich drucken – ohne Browser und ohne PDF dazwischen. Startfenster (Etikettendruck ohne PDF starten) → **„Internetmarke kaufen …“** bzw. **„DHL-Paketmarke erstellen …“**.
+
+- **Internetmarke** (Briefe, Postkarten, Waren- und Büchersendungen): Produkt und Anzahl wählen, kaufen. Der Betrag wird von Ihrer **Portokasse** abgebucht. Die Marken kommen in Originalgröße auf den Etikettendrucker oder auf Briefumschläge (siehe oben) – auswählbar unter „Drucken auf“. Für Fensterumschläge genügt die Marke; mit **„Absender und Empfänger mit auf die Marke drucken“** steht die Adresse mit auf der Marke (für Umschläge ohne Fenster). Produkte und Preise kommen von der Post und werden einmal am Tag aktualisiert.
+- **DHL-Paketmarke** (Geschäftskunden mit DHL-Vertrag): Empfänger, Produkt (Paket, Kleinpaket, Paket International, Europaket, Warenpost International) und Gewicht angeben. Das Label wird über Ihren **DHL-Geschäftskundenvertrag** abgerechnet, im gewählten Labelformat erstellt (Standard: Thermo-Etikett 103 × 199 mm, passt auf DYMO 102 × 210 mm) und danach im Etikettenfenster geöffnet – Bereich wählen, drucken, wie gewohnt.
+- Vor jedem Kauf fragt Etikettendruck nach. Alles Gekaufte wird **sofort gespeichert** in `Dokumente\Etikettendruck\Käufe` (Antwort der Post, Marken als ZIP/PNG, DHL-Labels als PDF) und in `kaeufe.csv` protokolliert (Datum, Produkt, Betrag, Bestell- bzw. Sendungsnummer, Empfänger).
+- **„Gekaufte Marken erneut drucken …“** druckt Marken aus dem Kauf-Ordner noch einmal. Wählen Sie dort die gespeicherte `…_Internetmarke_….json`, werden die Marken neu von der Post geladen – zum Beispiel, wenn nach dem Bezahlen das Herunterladen fehlschlug. Bezahlt wird dabei nicht noch einmal.
+
+### Empfänger
+
+Empfänger tippen Sie im Kauf-Fenster ein; benutzte Adressen werden gespeichert und stehen unter **„Gespeichert“** zur Auswahl. Mit **„CSV importieren …“** übernehmen Sie Adressen aus einer Datei (z. B. Export aus Shop oder Rechnungsprogramm). Erkannt werden Semikolon, Komma oder Tabulator und Überschriften wie *Name* bzw. *Vorname/Nachname*, *Firma*, *Straße* und *Hausnummer* (oder *Straße* mit Nummer in einer Spalte), *Adresszusatz*, *PLZ*, *Ort*, *Land*, *E-Mail*, *Telefon* – auch englisch (*name, company, street, zip, city, country …*) und mit Präfixen wie *Lieferadresse* oder *shipping_*. UTF-8 und Excel-Dateien (Windows-1252) werden gelesen.
+
+Den **Absender** tragen Sie einmal unter **„Zugangsdaten & Absender …“** ein.
+
+### Einrichtung (einmalig)
+
+Sie brauchen ein Gewerbe: Die Internetmarke-Schnittstelle ist laut Nutzungsbedingungen nur für Unternehmer nach § 14 BGB.
+
+1. **Portokasse** (für Internetmarken): unter [portokasse.deutschepost.de](https://portokasse.deutschepost.de) anlegen und aufladen.
+2. **DHL-Entwicklerportal**: unter [developer.dhl.com](https://developer.dhl.com) registrieren und eine **App** anlegen. Der App diese Schnittstellen hinzufügen:
+   - *Deutsche Post INTERNETMARKE (Post & Parcel Germany)* – die Freigabe erfolgt werktags und kann bis zu 24 Stunden dauern; die *Products API* ist damit automatisch freigeschaltet,
+   - *DHL Parcel DE Shipping (Post & Parcel Germany)* – nur für DHL-Pakete.
+   
+   **API-Key** und **API-Secret** der App notieren.
+3. In der **Portokasse** unter *Meine Daten → Geschäftsanwendungen* die App einmal **freigeben** – sonst meldet die Post „401 Unauthorized“.
+4. **DHL-Pakete** brauchen ein **DHL-Geschäftskundenkonto** mit **EKP-Nummer** (10 Ziffern). Benutzer und Passwort sind die des [Post & DHL Geschäftskundenportals](https://geschaeftskunden.dhl.de) (am besten ein eigener Systembenutzer). Die **Teilnahme** je Produkt (2 Zeichen, meist `01`) steht dort unter *Vertragsdaten*.
+5. In Etikettendruck **„Zugangsdaten & Absender …“** öffnen, alles eintragen, **„Verbindung testen“**, speichern.
+
+**Ohne DHL-Vertrag ausprobieren:** Mit API-Key und Secret allein lässt sich die **DHL-Testumgebung** einschalten. Dann gelten die öffentlichen Testzugänge von DHL; es entstehen keine Kosten, die Labels sind ungültig (Dateiname mit `_TEST`).
+
+**Unter 200 Paketen im Jahr ohne Vertrag:** Dafür hat DHL eine eigene Schnittstelle, die aber einen öffentlich erreichbaren Server mit fester IP-Adresse für die Zahlungsbestätigung voraussetzt – für ein Programm auf dem eigenen PC ist sie nicht gedacht. Kaufen Sie solche Paketmarken weiter in der DHL Online-Frankierung im Browser und öffnen Sie die PDF in Etikettendruck.
+
+Die Passwörter und das API-Secret werden mit der Windows-Datenschutz-API verschlüsselt gespeichert und sind nur für Ihr Windows-Konto auf diesem Rechner lesbar.
+
 ## Gespeicherte Daten
 
 Alles liegt je Benutzer unter `%APPDATA%\Etikettendruck`:
@@ -82,14 +117,19 @@ Alles liegt je Benutzer unter `%APPDATA%\Etikettendruck`:
 | `einstellungen.json` | zuletzt gewählter Drucker (`printer`), Format (`paper`, leer = automatisch), Ordner der letzten PDF (`folder`), Sprache (`language`: leer = wie Windows, `de`, `en`) |
 | `bereiche.json` | gemerkter Etikettbereich, Drehungen und „Schärfen“ je Etikettendrucker |
 | `umschlag.json` | Briefumschläge: Drucker, Format, Papierfach, Drehung, Abstände (leer = mittig in der Frankierzone) |
+| `zugang.json` | Zugangsdaten für Post und DHL (Passwörter und Secret verschlüsselt), Absender, zuletzt gewählte Produkte |
+| `empfaenger.json` | gespeicherte Empfänger |
+| `internetmarke-produkte.json` | Produkte und Preise der Post (Zwischenspeicher für einen Tag) |
 | `etikettendruck.log` | Protokoll (u. a. erkannte Rolle, verwendetes Format und bedruckbare Größe bei jedem Druck) |
 
-Etikettendruck sendet keine Daten und geht nicht ins Internet. Die einzige Verbindung ist die zu DYMO Connect auf Ihrem eigenen Rechner.
+Gekaufte Marken, Labels und das Kaufprotokoll liegen in `Dokumente\Etikettendruck\Käufe`.
+
+Etikettendruck geht nur ins Internet, wenn Sie Marken kaufen: dann zu den Schnittstellen von Deutscher Post und DHL (`api-eu.dhl.com`, für Tests `api-sandbox.dhl.com`) und zum Herunterladen der gekauften Marken. Sonst sendet es keine Daten; die einzige weitere Verbindung ist die zu DYMO Connect auf Ihrem eigenen Rechner.
 
 ## Kommandozeile
 
 ```
-Etikettendruck.exe                      PDF über den Öffnen-Dialog wählen
+Etikettendruck.exe                      Startfenster (PDF öffnen, Marken kaufen)
 Etikettendruck.exe DATEI.pdf            diese PDF öffnen
 Etikettendruck.exe selftest [--ergebnis DATEI]   PDF-Darstellung prüfen
 Etikettendruck.exe make-test-pdf DATEI  Test-PDF erzeugen

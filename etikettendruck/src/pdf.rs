@@ -201,6 +201,42 @@ impl LabelPrinter {
         self.print_pages(std::slice::from_ref(img), false, doc_name)
     }
 
+    /// Druckt jedes Bild in Originalgröße auf ein eigenes Etikett, zentriert (`px_per_mm`:
+    /// Auflösung der Bilder). Zu große Bilder werden auf das Etikett verkleinert.
+    pub fn print_mm(&self, imgs: &[Image], px_per_mm: f64, doc_name: &str) -> Result<()> {
+        let name = wide(doc_name);
+        let info = DOCINFOW {
+            cbSize: std::mem::size_of::<DOCINFOW>() as i32,
+            lpszDocName: name.as_ptr(),
+            lpszOutput: null(),
+            lpszDatatype: null(),
+            fwType: 0,
+        };
+        let printer = &self.name;
+        let dc = create_dc(printer, self.devmode.as_deref())?;
+        unsafe {
+            if StartDocW(dc.0, &info) <= 0 {
+                bail!("{}", tr!("Druckauftrag auf '{printer}' konnte nicht gestartet werden.", "Print job on '{printer}' could not be started."));
+            }
+            for (i, img) in imgs.iter().enumerate() {
+                let w = (img.w as f64 / px_per_mm * self.dpi_x as f64 / 25.4).round() as i32;
+                let h = (img.h as f64 / px_per_mm * self.dpi_y as f64 / 25.4).round() as i32;
+                let (x, y, w, h) = if w <= self.width && h <= self.height {
+                    ((self.width - w) / 2, (self.height - h) / 2, w, h)
+                } else {
+                    logic::fit_in(self.width, self.height, w.max(1) as usize, h.max(1) as usize)
+                };
+                let ok = StartPage(dc.0) > 0 && draw_image(dc.0, img, x, y, w, h) && EndPage(dc.0) > 0;
+                if !ok {
+                    AbortDoc(dc.0);
+                    bail!("{}", tr!("Etikett {} konnte nicht an '{printer}' übergeben werden.", "Label {} could not be sent to '{printer}'.", i + 1));
+                }
+            }
+            EndDoc(dc.0);
+        }
+        Ok(())
+    }
+
     /// Druckt jedes Bild auf ein eigenes Etikett, zentriert. `actual_size`: Bilder sind in
     /// Druckerauflösung dargestellt und werden 1:1 gedruckt (nur verkleinert, wenn zu groß).
     pub fn print_pages(&self, imgs: &[Image], actual_size: bool, doc_name: &str) -> Result<()> {

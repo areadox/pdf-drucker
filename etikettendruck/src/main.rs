@@ -6,6 +6,9 @@
 //! Etikettendrucker (z. B. DYMO LabelWriter) drucken. Internetmarken der Deutschen Post werden
 //! erkannt und einzeln in Originalgröße auf Etiketten oder Briefumschläge gedruckt.
 //!
+//! Außerdem lassen sich Internetmarken (Portokasse der Post) und DHL-Paketmarken
+//! (Geschäftskunden) direkt über die Schnittstellen von Post und DHL kaufen und drucken.
+//!
 //! Hervorgegangen aus dem Versandetikett-Fenster von PDF-Ablage, läuft aber ganz eigenständig.
 //!
 //! Copyright (C) 2026 areadox
@@ -21,15 +24,25 @@
 mod logging;
 #[macro_use]
 mod i18n;
+mod adressen;
 mod config;
+mod dhl_paket;
 mod dymo;
 mod envelope;
+mod form;
+mod internetmarke;
+mod kaeufe;
+mod kauf;
 mod logic;
+mod netz;
 mod pdf;
 mod spooler;
+mod start;
 mod ui;
 mod util;
 mod window;
+mod zugang;
+mod zugang_fenster;
 
 use anyhow::{bail, Context, Result};
 use std::path::Path;
@@ -37,7 +50,7 @@ use std::path::Path;
 const HILFE: &str = "Etikettendruck – Versandetiketten und Internetmarken drucken
 
 Aufruf:
-  Etikettendruck.exe                      PDF über den Öffnen-Dialog wählen
+  Etikettendruck.exe                      Startfenster (PDF öffnen, Marken kaufen)
   Etikettendruck.exe DATEI.pdf            diese PDF öffnen
   Etikettendruck.exe selftest [--ergebnis DATEI]   PDF-Darstellung prüfen
   Etikettendruck.exe make-test-pdf DATEI  Test-PDF erzeugen
@@ -46,7 +59,7 @@ Aufruf:
 const HELP: &str = "Etikettendruck – print shipping labels and stamps
 
 Usage:
-  Etikettendruck.exe                      choose a PDF in the open dialog
+  Etikettendruck.exe                      start window (open PDF, buy postage)
   Etikettendruck.exe FILE.pdf             open this PDF
   Etikettendruck.exe selftest [--result FILE]   check PDF rendering
   Etikettendruck.exe make-test-pdf FILE   create a test PDF
@@ -87,9 +100,10 @@ fn run(args: &[String]) -> Result<i32> {
     let path = match args.first() {
         Some(file) if !file.starts_with("--") => Path::new(file).to_path_buf(),
         Some(other) => bail!("{}", tr!("Unbekannte Option: {other}\n\n{}", "Unknown option: {other}\n\n{}", help())),
-        None => match window::pick_pdf(&settings) {
-            Some(p) => p,
-            None => return Ok(0), // abgebrochen
+        // Ohne PDF: Startfenster (PDF öffnen, Marken kaufen …)
+        None => match start::run(&settings) {
+            start::Aktion::Pdf(p) => p,
+            start::Aktion::Ende => return Ok(0),
         },
     };
     window::run(&path, settings)

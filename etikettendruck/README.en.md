@@ -2,9 +2,9 @@
 
 *[Deutsch](README.md) · English*
 
-**Shipping labels and stamps from a PDF straight to your label printer or envelope – no A4 detour.**
+**Shipping labels and stamps from a PDF straight to your label printer or envelope – no A4 detour. Buy Internetmarke stamps and DHL parcel labels directly if you like.**
 
-Etikettendruck ("label printing") opens a PDF (e.g. an A4 DHL label), you drag a frame around the label with the mouse, and only that area comes out of the label printer at full printer resolution (e.g. DYMO LabelWriter with 102 × 210 mm labels). Deutsche Post Internetmarke stamps are detected on the A4 sheet and printed one per label or directly on envelopes in original size.
+Etikettendruck ("label printing") opens a PDF (e.g. an A4 DHL label), you drag a frame around the label with the mouse, and only that area comes out of the label printer at full printer resolution (e.g. DYMO LabelWriter with 102 × 210 mm labels). Deutsche Post Internetmarke stamps are detected on the A4 sheet and printed one per label or directly on envelopes in original size. With your own access data, Etikettendruck also buys Internetmarke stamps (Portokasse) and DHL parcel labels (business customers) directly through the Deutsche Post and DHL APIs – see [Buying postage](#buying-postage-internetmarke-and-dhl-parcel-labels).
 
 The program grew out of the shipping label window of [PDF-Ablage](../README.en.md) but runs **completely on its own** – PDF-Ablage does not need to be installed. It is free software under the GNU General Public License (see [License](#license)) and speaks German and English, by default in the language of Windows.
 
@@ -23,7 +23,7 @@ The program grew out of the shipping label window of [PDF-Ablage](../README.en.m
 - **Right-click** the PDF → **“Print label”**
 - **“Open with” → Etikettendruck**
 - Drag the PDF onto **Etikettendruck.exe** or the desktop shortcut
-- Start Etikettendruck from the **Start menu** – an open dialog appears (it starts in the folder of the last PDF, otherwise in *Downloads*)
+- Start Etikettendruck from the **Start menu** – in the start window click **“Open PDF …”** (the dialog starts in the folder of the last PDF, otherwise in *Downloads*) or drag the PDF onto the start window
 - In the open window: **“Open another PDF …”** or **drag** a PDF into the window
 
 The PDF is read once when it is opened. After that you may move or delete it.
@@ -73,6 +73,41 @@ Instead of labels, the detected stamps can also be printed directly on **envelop
 
 Each selected stamp is printed in **original size** on its own envelope. The settings are remembered in `umschlag.json` (see below).
 
+## Buying postage: Internetmarke and DHL parcel labels
+
+Etikettendruck can also buy postage directly through the Deutsche Post and DHL APIs and print it right away – no browser, no PDF in between. Start window (start Etikettendruck without a PDF) → **“Buy Internetmarke …”** or **“Create DHL parcel label …”**.
+
+- **Internetmarke** (letters, postcards, goods and book shipments): choose product and quantity, buy. The amount is debited from your **Portokasse**. The stamps are printed in original size on the label printer or on envelopes (see above) – selectable under “Print on”. For window envelopes the stamp is enough; with **“Print sender and recipient on the stamp”** the address is part of the stamp (for envelopes without a window). Products and prices come from Deutsche Post and are refreshed once a day.
+- **DHL parcel label** (business customers with a DHL contract): enter recipient, product (Paket, Kleinpaket, Paket International, Europaket, Warenpost International) and weight. The label is billed via your **DHL business customer contract**, created in the chosen label format (default: thermal label 103 × 199 mm, fits DYMO 102 × 210 mm) and then opened in the label window – select the area and print as usual.
+- Etikettendruck asks before every purchase. Everything bought is **saved immediately** in `Documents\Etikettendruck\Käufe` (Deutsche Post response, stamps as ZIP/PNG, DHL labels as PDF) and logged in `kaeufe.csv` (date, product, amount, order or shipment number, recipient).
+- **“Reprint purchased stamps …”** prints stamps from the purchase folder again. If you choose the saved `…_Internetmarke_….json`, the stamps are downloaded again from Deutsche Post – e.g. if the download failed after payment. You are not charged again.
+
+### Recipients
+
+Type recipients in the purchase window; used addresses are saved and can be picked under **“Saved”**. **“Import CSV …”** takes addresses from a file (e.g. an export from a shop or invoicing program). Semicolon, comma or tab and headers such as *Name* or *Vorname/Nachname*, *Firma*, *Straße* and *Hausnummer* (or street with number in one column), *PLZ*, *Ort*, *Land* are recognised – also in English (*name, company, street, zip, city, country …*) and with prefixes like *shipping_*. UTF-8 and Excel files (Windows-1252) are read.
+
+Enter the **sender** once under **“Access data & sender …”**.
+
+### Setup (once)
+
+You need a registered business: according to its terms, the Internetmarke API is for entrepreneurs (§ 14 BGB) only.
+
+1. **Portokasse** (for Internetmarke): create and top it up at [portokasse.deutschepost.de](https://portokasse.deutschepost.de).
+2. **DHL developer portal**: register at [developer.dhl.com](https://developer.dhl.com) and create an **app**. Add these APIs to it:
+   - *Deutsche Post INTERNETMARKE (Post & Parcel Germany)* – approval happens on working days and may take up to 24 hours; the *Products API* is then enabled automatically,
+   - *DHL Parcel DE Shipping (Post & Parcel Germany)* – only for DHL parcels.
+   
+   Note the app's **API key** and **API secret**.
+3. In the **Portokasse**, approve the app once under *Meine Daten → Geschäftsanwendungen* – otherwise Deutsche Post answers “401 Unauthorized”.
+4. **DHL parcels** need a **DHL business customer account** with an **EKP number** (10 digits). User and password are those of the [Post & DHL business customer portal](https://geschaeftskunden.dhl.de) (ideally a separate system user). The **participation** per product (2 characters, usually `01`) is listed there under *Vertragsdaten*.
+5. In Etikettendruck open **“Access data & sender …”**, enter everything, **“Test connection”**, save.
+
+**Trying it without a DHL contract:** with just the API key and secret you can switch on the **DHL test environment**. DHL's public test credentials are used then; there are no costs and the labels are invalid (file name with `_TEST`).
+
+**Fewer than 200 parcels a year without a contract:** DHL has a separate API for this, but it requires a publicly reachable server with a fixed IP address for the payment confirmation – it is not meant for a program on your own PC. Keep buying such labels in DHL's online franking in the browser and open the PDF in Etikettendruck.
+
+Passwords and the API secret are stored encrypted with the Windows data protection API and can only be read by your Windows account on this computer.
+
 ## Stored data
 
 Everything is stored per user in `%APPDATA%\Etikettendruck`:
@@ -82,14 +117,19 @@ Everything is stored per user in `%APPDATA%\Etikettendruck`:
 | `einstellungen.json` | last chosen printer (`printer`), size (`paper`, empty = automatic), folder of the last PDF (`folder`), language (`language`: empty = like Windows, `de`, `en`) |
 | `bereiche.json` | remembered label area, rotations and “sharpen” per label printer |
 | `umschlag.json` | envelopes: printer, size, paper tray, rotation, distances (empty = centred in the franking zone) |
+| `zugang.json` | access data for Deutsche Post and DHL (passwords and secret encrypted), sender, last chosen products |
+| `empfaenger.json` | saved recipients |
+| `internetmarke-produkte.json` | Deutsche Post products and prices (cached for one day) |
 | `etikettendruck.log` | log (including detected roll, size used and printable area for each print) |
 
-Etikettendruck sends no data and does not go online. The only connection is to DYMO Connect on your own computer.
+Purchased stamps, labels and the purchase log are stored in `Documents\Etikettendruck\Käufe`.
+
+Etikettendruck only goes online when you buy postage: then it connects to the Deutsche Post and DHL APIs (`api-eu.dhl.com`, for tests `api-sandbox.dhl.com`) and downloads the purchased stamps. Otherwise it sends no data; the only other connection is to DYMO Connect on your own computer.
 
 ## Command line
 
 ```
-Etikettendruck.exe                      choose a PDF in the open dialog
+Etikettendruck.exe                      start window (open PDF, buy postage)
 Etikettendruck.exe FILE.pdf             open this PDF
 Etikettendruck.exe selftest [--result FILE]   check PDF rendering
 Etikettendruck.exe make-test-pdf FILE   create a test PDF
