@@ -122,6 +122,15 @@ jobs:
             if ($k.HasExited) { throw "Fenster $($f[1]) hat sich beendet (Exit $($k.ExitCode))" }
             $titel = (Get-Process -Id $k.Id).MainWindowTitle
             "Fenstertitel ($($f[1])): $titel"
+            # Bildschirmfoto zur Kontrolle des Layouts (als Build-Artefakt)
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            New-Item -ItemType Directory -Force dist\bildschirm | Out-Null
+            $bmp.Save("dist\bildschirm\$($f[1]).png")
+            $g.Dispose(); $bmp.Dispose()
             if ($titel -notmatch $f[2]) { throw "Fenster $($f[1]) nicht gefunden (Titel: $titel)" }
             Stop-Process $k -Force
           }
@@ -139,6 +148,11 @@ jobs:
       - name: Installer bauen
         shell: pwsh
         run: '& $env:ISCC "/DMyAppVersion=${{ steps.ver.outputs.setup_version }}" installer\etikettendruck.iss'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Bildschirmfotos
+          path: etikettendruck/dist/bildschirm
 
       - uses: actions/upload-artifact@v4
         with:
