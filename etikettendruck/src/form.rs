@@ -34,7 +34,6 @@ pub const CB_ADDSTRING: u32 = 0x0143;
 pub const CB_GETCURSEL: u32 = 0x0147;
 pub const CB_RESETCONTENT: u32 = 0x014B;
 pub const CB_SETCURSEL: u32 = 0x014E;
-pub const CB_SETDROPPEDWIDTH: u32 = 0x0160;
 pub const EM_SETCUEBANNER: u32 = 0x1501;
 pub const BN_CLICKED: u32 = 0;
 pub const CBN_SELCHANGE: u32 = 1;
@@ -231,10 +230,6 @@ pub fn set_check(hwnd: HWND, id: i32, on: bool) {
 
 pub fn sichtbar(hwnd: HWND, id: i32, on: bool) {
     unsafe { ShowWindow(item(hwnd, id), if on { SW_SHOW } else { SW_HIDE }) };
-}
-
-pub fn aktiv(hwnd: HWND, id: i32, on: bool) {
-    unsafe { EnableWindow(item(hwnd, id), on as i32) };
 }
 
 /// Sanduhr zeigen und das Fenster neu zeichnen (vor einer längeren Netzwerkanfrage).
