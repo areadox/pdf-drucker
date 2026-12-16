@@ -167,15 +167,6 @@ pub fn land_zu_iso3(eingabe: &str) -> Option<String> {
     (e.len() == 3 && e.chars().all(|c| c.is_ascii_alphabetic())).then(|| e.to_uppercase())
 }
 
-/// Anzeigename eines Landes (ISO3).
-pub fn land_name(iso3: &str) -> String {
-    LAENDER
-        .iter()
-        .find(|(i, ..)| *i == iso3)
-        .map(|(_, _, de, en)| crate::i18n::t(de, en).to_string())
-        .unwrap_or_else(|| iso3.to_string())
-}
-
 // ---------------------------------------------------------------------------------------------
 // Adressbuch
 
