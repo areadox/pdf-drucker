@@ -143,7 +143,7 @@ impl Kauf {
         for id in [ID_GEWICHT, L_GEWICHT, ID_REF, L_REF, ID_FORMAT, L_FORMAT] {
             sichtbar(h, id, !im_);
         }
-        set_text(h, form::IDOK, if im_ { t("Kaufen …", "Buy …") } else { t("Label erstellen …", "Create label …") });
+        set_label(h, form::IDOK, if im_ { t("Kaufen …", "Buy …") } else { t("Label erstellen …", "Create label …") });
         self.produkte_fuellen(false);
     }
 
@@ -152,12 +152,12 @@ impl Kauf {
         match self.art {
             Art::Internetmarke => {
                 if (self.produkte.is_empty() || neu_laden) && !self.z.api_key.trim().is_empty() {
-                    set_text(h, ID_INFO, t("Produkte und Preise werden geladen …", "Loading products and prices …"));
+                    set_label(h, ID_INFO, t("Produkte und Preise werden geladen …", "Loading products and prices …"));
                     bitte_warten(h);
                     match im::produkte(&self.z, neu_laden) {
                         Ok(p) => self.produkte = p,
                         Err(e) => {
-                            set_text(h, ID_INFO, &format!("{e:#}"));
+                            set_label(h, ID_INFO, &format!("{e:#}"));
                             fill_combo::<&str>(h, ID_PRODUKT, &[], None);
                             return;
                         }
@@ -235,7 +235,7 @@ impl Kauf {
                 }
             }
         };
-        set_text(h, ID_INFO, &text);
+        set_label(h, ID_INFO, &text);
     }
 
     fn csv_import(&mut self) {
@@ -321,7 +321,7 @@ impl Kauf {
         if !ja_nein(h, &frage) {
             return Ok(None);
         }
-        set_text(h, ID_INFO, t("Anmeldung an der Portokasse …", "Signing in to the Portokasse …"));
+        set_label(h, ID_INFO, t("Anmeldung an der Portokasse …", "Signing in to the Portokasse …"));
         bitte_warten(h);
         let sitzung = im::anmelden(&self.z)?;
         if let Some(g) = sitzung.guthaben_cent.filter(|g| *g < summe) {
@@ -335,7 +335,7 @@ impl Kauf {
                 )
             );
         }
-        set_text(h, ID_INFO, t("Marken werden gekauft …", "Buying stamps …"));
+        set_label(h, ID_INFO, t("Marken werden gekauft …", "Buying stamps …"));
         bitte_warten(h);
         let bestellung = im::Bestellung { produkt: &produkt, anzahl, mit_adresse, absender: &self.z.absender, empfaenger: &empf };
         let (antwort, kauf) = im::kaufen(&sitzung, &bestellung)?;
@@ -348,7 +348,7 @@ impl Kauf {
         // Herunterladen, bei Fehler erneut versuchen (ohne neue Zahlung)
         let mut link = kauf.link.clone();
         let daten = loop {
-            set_text(h, ID_INFO, t("Marken werden geladen …", "Downloading stamps …"));
+            set_label(h, ID_INFO, t("Marken werden geladen …", "Downloading stamps …"));
             bitte_warten(h);
             match im::herunterladen(&link) {
                 Ok(d) => break d,
@@ -430,7 +430,7 @@ impl Kauf {
         if !ja_nein(h, &frage) {
             return Ok(None);
         }
-        set_text(h, ID_INFO, t("Label wird bei DHL erstellt …", "Creating label at DHL …"));
+        set_label(h, ID_INFO, t("Label wird bei DHL erstellt …", "Creating label at DHL …"));
         bitte_warten(h);
         let paket = dhl_paket::Paket {
             produkt,

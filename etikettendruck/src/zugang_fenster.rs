@@ -95,7 +95,7 @@ impl Fenster {
     fn testen(&self) {
         let h = self.form.hwnd;
         let z = self.lesen();
-        set_text(h, ID_INFO, t("Verbindung wird geprüft …", "Checking connection …"));
+        set_label(h, ID_INFO, t("Verbindung wird geprüft …", "Checking connection …"));
         bitte_warten(h);
         let mut zeilen = Vec::new();
         if z.internetmarke_bereit() {
@@ -119,7 +119,7 @@ impl Fenster {
         } else {
             zeilen.push(t("DHL: nicht vollständig eingetragen.", "DHL: not completely entered.").into());
         }
-        set_text(h, ID_INFO, &zeilen.join("\n"));
+        set_label(h, ID_INFO, &zeilen.join("\n"));
     }
 }
 

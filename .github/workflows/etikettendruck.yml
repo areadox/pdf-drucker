@@ -77,7 +77,6 @@ jobs:
         shell: pwsh
         env:
           ETIKETTENDRUCK_NO_GUI: "1"
-          BILDER_INS_PROTOKOLL: "1"
         run: |
           $ErrorActionPreference = 'Stop'
           $exe = (Resolve-Path 'dist\Etikettendruck\Etikettendruck.exe').Path
@@ -132,12 +131,6 @@ jobs:
             New-Item -ItemType Directory -Force dist\bildschirm | Out-Null
             $bmp.Save("dist\bildschirm\$($f[1]).png")
             $g.Dispose(); $bmp.Dispose()
-            if ($env:BILDER_INS_PROTOKOLL) {
-              $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes("dist\bildschirm\$($f[1]).png"))
-              "BILD-ANFANG $($f[1])"
-              for ($i = 0; $i -lt $b64.Length; $i += 4000) { "B64 " + $b64.Substring($i, [Math]::Min(4000, $b64.Length - $i)) }
-              "BILD-ENDE $($f[1])"
-            }
             if ($titel -notmatch $f[2]) { throw "Fenster $($f[1]) nicht gefunden (Titel: $titel)" }
             Stop-Process $k -Force
           }
