@@ -320,6 +320,10 @@ PDF-Ablage.exe version
 | `docs/website-text.md` | text for areadox.de (German/English) |
 | `LICENSE` | GNU General Public License v3 |
 
+## Support
+
+If the program helps you, I'd appreciate a coffee: [ko-fi.com/areadox](https://ko-fi.com/areadox) – voluntary, no strings attached.
+
 ## License
 
 Copyright (C) 2026 areadox
